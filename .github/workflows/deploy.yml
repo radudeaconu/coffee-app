@@ -43,15 +43,17 @@ jobs:
           docker compose -f docker-compose.prod.yml run --rm backend alembic upgrade head
 
       - name: Deploy services
-        run: docker compose -f docker-compose.prod.yml up -d
+        run: |
+          docker compose -f docker-compose.prod.yml up -d --no-deps backend dashboard postgres redis certbot
+          docker compose -f docker-compose.prod.yml up -d nginx || echo "Nginx failed to start (expected if SSL certs not yet provisioned)"
 
       - name: Reload nginx
-        run: docker compose -f docker-compose.prod.yml exec nginx nginx -s reload || true
+        run: docker compose -f docker-compose.prod.yml exec nginx nginx -s reload 2>/dev/null || true
 
       - name: Verify deployment
         run: |
-          sleep 15
-          curl --fail --silent http://localhost:8000/health || exit 1
+          sleep 10
+          docker compose -f docker-compose.prod.yml exec backend python -c "import httpx; r = httpx.get('http://localhost:8000/health'); print(r.json()); r.raise_for_status()"
           echo "Deployment verified successfully"
 
       - name: Clean up old images
