@@ -1,23 +1,50 @@
+import uuid
+
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.security import get_password_hash, verify_password
+from app.models.user import User
+from app.schemas.user import UserCreate, UserUpdate
 
 
 class UserService:
     @staticmethod
-    async def register(db: AsyncSession, email: str, password: str, full_name: str) -> dict:
-        # TODO: Create user with hashed password
-        return {"user_id": "placeholder"}
+    async def register(db: AsyncSession, data: UserCreate) -> User | None:
+        result = await db.execute(select(User).where(User.email == data.email))
+        if result.scalar_one_or_none():
+            return None  # email already exists
+
+        user = User(
+            email=data.email,
+            hashed_password=get_password_hash(data.password),
+            full_name=data.full_name,
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+        return user
 
     @staticmethod
-    async def authenticate(db: AsyncSession, email: str, password: str) -> dict | None:
-        # TODO: Verify credentials, return user or None
-        return None
+    async def authenticate(db: AsyncSession, email: str, password: str) -> User | None:
+        result = await db.execute(select(User).where(User.email == email))
+        user = result.scalar_one_or_none()
+        if not user or not verify_password(password, user.hashed_password):
+            return None
+        return user
 
     @staticmethod
-    async def get_by_id(db: AsyncSession, user_id: str) -> dict | None:
-        # TODO: Fetch user by ID
-        return None
+    async def get_by_id(db: AsyncSession, user_id: uuid.UUID) -> User | None:
+        result = await db.execute(select(User).where(User.id == user_id))
+        return result.scalar_one_or_none()
 
     @staticmethod
-    async def update_profile(db: AsyncSession, user_id: str, data: dict) -> dict | None:
-        # TODO: Update user profile fields
-        return None
+    async def update_profile(db: AsyncSession, user_id: uuid.UUID, data: UserUpdate) -> User | None:
+        user = await UserService.get_by_id(db, user_id)
+        if not user:
+            return None
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(user, field, value)
+        await db.commit()
+        await db.refresh(user)
+        return user
