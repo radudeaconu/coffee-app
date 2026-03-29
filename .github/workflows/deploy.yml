@@ -45,10 +45,13 @@ jobs:
       - name: Deploy services
         run: docker compose -f docker-compose.prod.yml up -d
 
+      - name: Reload nginx
+        run: docker compose -f docker-compose.prod.yml exec nginx nginx -s reload || true
+
       - name: Verify deployment
         run: |
           sleep 15
-          curl --fail --silent http://localhost/health || exit 1
+          curl --fail --silent http://localhost:8000/health || exit 1
           echo "Deployment verified successfully"
 
       - name: Clean up old images
