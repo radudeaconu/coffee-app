@@ -1,0 +1,109 @@
+import { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  Image,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  ScrollView,
+} from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import api from "../../lib/api";
+
+type Product = {
+  id: string;
+  name: string;
+  description: string | null;
+  price: string;
+  category: string;
+  image_url: string | null;
+};
+
+export default function ProductDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const [product, setProduct] = useState<Product | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const { data } = await api.get(`/menu/${id}`);
+        setProduct(data);
+      } catch {
+        // product not found
+      } finally {
+        setLoading(false);
+      }
+    }
+    load();
+  }, [id]);
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#6F4E37" />
+      </View>
+    );
+  }
+
+  if (!product) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.errorText}>Product not found</Text>
+        <TouchableOpacity onPress={() => router.back()}>
+          <Text style={styles.backLink}>Go back</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView style={styles.container}>
+      {product.image_url && (
+        <Image source={{ uri: product.image_url }} style={styles.image} />
+      )}
+      <View style={styles.body}>
+        <Text style={styles.category}>
+          {product.category.charAt(0).toUpperCase() + product.category.slice(1)}
+        </Text>
+        <Text style={styles.name}>{product.name}</Text>
+        {product.description && (
+          <Text style={styles.description}>{product.description}</Text>
+        )}
+        <Text style={styles.price}>${Number(product.price).toFixed(2)}</Text>
+        <TouchableOpacity style={styles.addButton}>
+          <Text style={styles.addButtonText}>Add to Cart</Text>
+        </TouchableOpacity>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#fff" },
+  center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  image: { width: "100%", height: 300 },
+  body: { padding: 24 },
+  category: {
+    fontSize: 13,
+    color: "#6F4E37",
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 1,
+    marginBottom: 4,
+  },
+  name: { fontSize: 28, fontWeight: "bold", marginBottom: 12 },
+  description: { fontSize: 16, color: "#555", lineHeight: 24, marginBottom: 16 },
+  price: { fontSize: 24, fontWeight: "700", color: "#6F4E37", marginBottom: 24 },
+  addButton: {
+    backgroundColor: "#6F4E37",
+    borderRadius: 12,
+    padding: 16,
+    alignItems: "center",
+  },
+  addButtonText: { color: "#fff", fontSize: 18, fontWeight: "600" },
+  errorText: { fontSize: 16, color: "#999", marginBottom: 12 },
+  backLink: { fontSize: 16, color: "#6F4E37" },
+});

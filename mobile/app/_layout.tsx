@@ -32,6 +32,10 @@ function RootNavigator() {
     <Stack>
       <Stack.Screen name="(auth)" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="product/[id]"
+        options={{ title: "Product", headerTintColor: "#6F4E37" }}
+      />
     </Stack>
   );
 }
