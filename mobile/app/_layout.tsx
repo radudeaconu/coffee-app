@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
 import { AuthProvider, useAuth } from "../lib/auth";
+import { CartProvider } from "../lib/cart";
 
 function RootNavigator() {
   const { user, isLoading } = useAuth();
@@ -36,6 +37,10 @@ function RootNavigator() {
         name="product/[id]"
         options={{ title: "Product", headerTintColor: "#6F4E37" }}
       />
+      <Stack.Screen
+        name="cart"
+        options={{ title: "Cart", headerTintColor: "#6F4E37" }}
+      />
     </Stack>
   );
 }
@@ -43,7 +48,9 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <RootNavigator />
+      <CartProvider>
+        <RootNavigator />
+      </CartProvider>
     </AuthProvider>
   );
 }

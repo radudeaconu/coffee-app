@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1 import analytics, menu, orders, users
+from app.api.v1 import analytics, locations, menu, orders, users
 
 api_v1_router = APIRouter(prefix="/api/v1")
 
@@ -8,3 +8,4 @@ api_v1_router.include_router(orders.router, prefix="/orders", tags=["orders"])
 api_v1_router.include_router(menu.router, prefix="/menu", tags=["menu"])
 api_v1_router.include_router(users.router, prefix="/users", tags=["users"])
 api_v1_router.include_router(analytics.router, prefix="/analytics", tags=["analytics"])
+api_v1_router.include_router(locations.router, prefix="/locations", tags=["locations"])

@@ -1,11 +1,31 @@
-import { Tabs } from "expo-router";
+import { TouchableOpacity, View, Text, StyleSheet } from "react-native";
+import { Tabs, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useCart } from "../../lib/cart";
+
+function CartBadge() {
+  const router = useRouter();
+  const { getItemCount } = useCart();
+  const count = getItemCount();
+
+  return (
+    <TouchableOpacity onPress={() => router.push("/cart")} style={{ marginRight: 16 }}>
+      <Ionicons name="cart-outline" size={24} color="#6F4E37" />
+      {count > 0 && (
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>{count}</Text>
+        </View>
+      )}
+    </TouchableOpacity>
+  );
+}
 
 export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: "#6F4E37",
+        headerRight: () => <CartBadge />,
       }}
     >
       <Tabs.Screen
@@ -19,6 +39,7 @@ export default function TabLayout() {
         name="menu"
         options={{
           title: "Menu",
+          headerShown: false,
           tabBarIcon: ({ color, size }) => <Ionicons name="cafe-outline" size={size} color={color} />,
         }}
       />
@@ -39,3 +60,18 @@ export default function TabLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  badge: {
+    position: "absolute",
+    right: -6,
+    top: -4,
+    backgroundColor: "#dc3545",
+    borderRadius: 9,
+    width: 18,
+    height: 18,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  badgeText: { color: "#fff", fontSize: 11, fontWeight: "700" },
+});

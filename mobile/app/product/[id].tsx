@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import api from "../../lib/api";
+import { useCart } from "../../lib/cart";
 
 type Product = {
   id: string;
@@ -23,8 +24,10 @@ type Product = {
 export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { addItem } = useCart();
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
+  const [quantity, setQuantity] = useState(1);
 
   useEffect(() => {
     async function load() {
@@ -73,8 +76,39 @@ export default function ProductDetailScreen() {
           <Text style={styles.description}>{product.description}</Text>
         )}
         <Text style={styles.price}>${Number(product.price).toFixed(2)}</Text>
-        <TouchableOpacity style={styles.addButton}>
-          <Text style={styles.addButtonText}>Add to Cart</Text>
+        <View style={styles.quantityRow}>
+          <TouchableOpacity
+            style={styles.qtyBtn}
+            onPress={() => setQuantity((q) => Math.max(1, q - 1))}
+          >
+            <Text style={styles.qtyBtnText}>−</Text>
+          </TouchableOpacity>
+          <Text style={styles.qtyText}>{quantity}</Text>
+          <TouchableOpacity
+            style={styles.qtyBtn}
+            onPress={() => setQuantity((q) => q + 1)}
+          >
+            <Text style={styles.qtyBtnText}>+</Text>
+          </TouchableOpacity>
+        </View>
+        <TouchableOpacity
+          style={styles.addButton}
+          onPress={() => {
+            addItem(
+              {
+                id: product.id,
+                name: product.name,
+                price: Number(product.price),
+                image_url: product.image_url,
+              },
+              quantity
+            );
+            router.back();
+          }}
+        >
+          <Text style={styles.addButtonText}>
+            Add to Cart — ${(Number(product.price) * quantity).toFixed(2)}
+          </Text>
         </TouchableOpacity>
       </View>
     </ScrollView>
@@ -96,7 +130,24 @@ const styles = StyleSheet.create({
   },
   name: { fontSize: 28, fontWeight: "bold", marginBottom: 12 },
   description: { fontSize: 16, color: "#555", lineHeight: 24, marginBottom: 16 },
-  price: { fontSize: 24, fontWeight: "700", color: "#6F4E37", marginBottom: 24 },
+  price: { fontSize: 24, fontWeight: "700", color: "#6F4E37", marginBottom: 16 },
+  quantityRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 20,
+    marginBottom: 24,
+  },
+  qtyBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#f0f0f0",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  qtyBtnText: { fontSize: 22, fontWeight: "600", color: "#333" },
+  qtyText: { fontSize: 20, fontWeight: "600", minWidth: 30, textAlign: "center" },
   addButton: {
     backgroundColor: "#6F4E37",
     borderRadius: 12,
