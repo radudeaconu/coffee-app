@@ -1,0 +1,55 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Create .env file
+        run: |
+          cat <<EOF > .env
+          POSTGRES_USER=${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DB=${{ secrets.POSTGRES_DB }}
+          POSTGRES_HOST=postgres
+          POSTGRES_PORT=5432
+          REDIS_URL=redis://redis:6379/0
+          SECRET_KEY=${{ secrets.SECRET_KEY }}
+          OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
+          DEBUG=false
+          ALLOWED_ORIGINS=${{ secrets.ALLOWED_ORIGINS }}
+          NEXT_PUBLIC_API_URL=${{ secrets.NEXT_PUBLIC_API_URL }}
+          EXPO_PUBLIC_API_URL=${{ secrets.EXPO_PUBLIC_API_URL }}
+          EOF
+
+      - name: Build Docker images
+        run: docker compose -f docker-compose.prod.yml build
+
+      - name: Run database migrations
+        run: |
+          docker compose -f docker-compose.prod.yml up -d postgres redis
+          sleep 10
+          docker compose -f docker-compose.prod.yml run --rm backend alembic upgrade head
+
+      - name: Deploy services
+        run: docker compose -f docker-compose.prod.yml up -d
+
+      - name: Verify deployment
+        run: |
+          sleep 15
+          curl --fail --silent http://localhost/health || exit 1
+          echo "Deployment verified successfully"
+
+      - name: Clean up old images
+        run: docker image prune -f
