@@ -1,23 +1,78 @@
+import uuid
+from decimal import Decimal
+
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.models.order import Order, OrderItem, OrderStatus
+from app.models.product import Product
+from app.schemas.order import OrderCreate
 
 
 class OrderService:
     @staticmethod
-    async def create_order(db: AsyncSession, user_id: str, location_id: str, items: list[dict]) -> dict:
-        # TODO: Implement order creation with OrderItem records
-        return {"order_id": "placeholder", "status": "pending"}
+    async def create_order(db: AsyncSession, user_id: uuid.UUID, data: OrderCreate) -> Order:
+        # Look up product prices
+        product_ids = [item.product_id for item in data.items]
+        result = await db.execute(select(Product).where(Product.id.in_(product_ids)))
+        products = {p.id: p for p in result.scalars().all()}
+
+        # Build order items and calculate total
+        order_items = []
+        total = Decimal("0")
+        for item in data.items:
+            product = products.get(item.product_id)
+            if not product:
+                raise ValueError(f"Product {item.product_id} not found")
+            unit_price = product.price
+            total += unit_price * item.quantity
+            order_items.append(
+                OrderItem(
+                    product_id=item.product_id,
+                    quantity=item.quantity,
+                    unit_price=unit_price,
+                    customizations=item.customizations,
+                )
+            )
+
+        order = Order(
+            user_id=user_id,
+            location_id=data.location_id,
+            total_amount=total,
+            items=order_items,
+        )
+        db.add(order)
+        await db.commit()
+
+        # Re-fetch with relationships loaded
+        return await OrderService.get_order(db, order.id)
 
     @staticmethod
-    async def get_orders(db: AsyncSession, user_id: str) -> list[dict]:
-        # TODO: Query orders filtered by user
-        return []
+    async def get_orders(db: AsyncSession, user_id: uuid.UUID) -> list[Order]:
+        result = await db.execute(
+            select(Order)
+            .where(Order.user_id == user_id)
+            .options(selectinload(Order.items).selectinload(OrderItem.product))
+            .order_by(Order.created_at.desc())
+        )
+        return list(result.scalars().all())
 
     @staticmethod
-    async def get_order(db: AsyncSession, order_id: str) -> dict | None:
-        # TODO: Fetch single order with items
-        return None
+    async def get_order(db: AsyncSession, order_id: uuid.UUID) -> Order | None:
+        result = await db.execute(
+            select(Order)
+            .where(Order.id == order_id)
+            .options(selectinload(Order.items).selectinload(OrderItem.product))
+        )
+        return result.scalar_one_or_none()
 
     @staticmethod
-    async def update_status(db: AsyncSession, order_id: str, status: str) -> dict | None:
-        # TODO: Update order status
-        return None
+    async def update_status(db: AsyncSession, order_id: uuid.UUID, status: str) -> Order | None:
+        order = await OrderService.get_order(db, order_id)
+        if not order:
+            return None
+        order.status = OrderStatus(status)
+        await db.commit()
+        await db.refresh(order)
+        return await OrderService.get_order(db, order_id)

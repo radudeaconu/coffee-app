@@ -1,0 +1,43 @@
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class OrderItemCreate(BaseModel):
+    product_id: uuid.UUID
+    quantity: int = Field(ge=1)
+    customizations: dict | None = None
+
+
+class OrderCreate(BaseModel):
+    location_id: uuid.UUID
+    items: list[OrderItemCreate] = Field(min_length=1)
+
+
+class OrderItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    product_id: uuid.UUID
+    product_name: str | None = None
+    quantity: int
+    unit_price: Decimal
+    customizations: dict | None
+
+
+class OrderResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    location_id: uuid.UUID
+    status: str
+    total_amount: Decimal
+    items: list[OrderItemResponse]
+    created_at: datetime
+
+
+class OrderStatusUpdate(BaseModel):
+    status: str

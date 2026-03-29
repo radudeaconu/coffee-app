@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import enum
 import uuid
 from datetime import datetime
@@ -43,3 +45,8 @@ class OrderItem(Base):
     customizations: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     order: Mapped["Order"] = relationship(back_populates="items")
+    product: Mapped["Product"] = relationship(lazy="joined")
+
+    @property
+    def product_name(self) -> str | None:
+        return self.product.name if self.product else None
