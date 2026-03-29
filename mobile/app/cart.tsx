@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -7,39 +7,46 @@ import {
   StyleSheet,
   Alert,
   Image,
+  ScrollView,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useCart } from "../lib/cart";
 import api from "../lib/api";
 
-// Hardcode first location for now — Phase 8 adds a location picker
-const PLACEHOLDER_LOCATION_ID = null;
+type Location = {
+  id: string;
+  name: string;
+  address: string;
+};
 
 export default function CartScreen() {
   const router = useRouter();
   const { items, updateQuantity, removeItem, clearCart, getTotal } = useCart();
   const [placing, setPlacing] = useState(false);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .get("/locations/")
+      .then(({ data }) => {
+        setLocations(data);
+        if (data.length > 0) setSelectedLocation(data[0].id);
+      })
+      .catch(() => {});
+  }, []);
 
   async function placeOrder() {
     if (items.length === 0) return;
+    if (!selectedLocation) {
+      Alert.alert("Error", "Please select a pickup location");
+      return;
+    }
 
     setPlacing(true);
     try {
-      // Get first location if we don't have one
-      let locationId = PLACEHOLDER_LOCATION_ID;
-      if (!locationId) {
-        const { data: locations } = await api.get("/locations/");
-        if (locations.length > 0) {
-          locationId = locations[0].id;
-        } else {
-          Alert.alert("Error", "No locations available");
-          setPlacing(false);
-          return;
-        }
-      }
-
       await api.post("/orders/", {
-        location_id: locationId,
+        location_id: selectedLocation,
         items: items.map((i) => ({
           product_id: i.id,
           quantity: i.quantity,
@@ -89,7 +96,7 @@ export default function CartScreen() {
                   style={styles.qtyBtn}
                   onPress={() => updateQuantity(item.id, item.quantity - 1)}
                 >
-                  <Text style={styles.qtyBtnText}>−</Text>
+                  <Text style={styles.qtyBtnText}>-</Text>
                 </TouchableOpacity>
                 <Text style={styles.qtyText}>{item.quantity}</Text>
                 <TouchableOpacity
@@ -106,6 +113,41 @@ export default function CartScreen() {
           </View>
         )}
         contentContainerStyle={styles.list}
+        ListFooterComponent={
+          <View style={styles.locationSection}>
+            <Text style={styles.locationTitle}>Pickup Location</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {locations.map((loc) => (
+                <TouchableOpacity
+                  key={loc.id}
+                  style={[
+                    styles.locationChip,
+                    selectedLocation === loc.id && styles.locationChipActive,
+                  ]}
+                  onPress={() => setSelectedLocation(loc.id)}
+                >
+                  <Text
+                    style={[
+                      styles.locationChipName,
+                      selectedLocation === loc.id && styles.locationChipTextActive,
+                    ]}
+                  >
+                    {loc.name}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.locationChipAddr,
+                      selectedLocation === loc.id && styles.locationChipTextActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {loc.address}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        }
       />
       <View style={styles.footer}>
         <View style={styles.totalRow}>
@@ -113,9 +155,9 @@ export default function CartScreen() {
           <Text style={styles.totalAmount}>${getTotal().toFixed(2)}</Text>
         </View>
         <TouchableOpacity
-          style={styles.orderButton}
+          style={[styles.orderButton, !selectedLocation && styles.orderButtonDisabled]}
           onPress={placeOrder}
-          disabled={placing}
+          disabled={placing || !selectedLocation}
         >
           <Text style={styles.orderButtonText}>
             {placing ? "Placing Order..." : "Place Order"}
@@ -160,6 +202,21 @@ const styles = StyleSheet.create({
   qtyBtnText: { fontSize: 18, fontWeight: "600", color: "#333" },
   qtyText: { fontSize: 16, fontWeight: "600", minWidth: 20, textAlign: "center" },
   removeText: { color: "#dc3545", fontSize: 13, marginLeft: 8 },
+  locationSection: { marginTop: 8, marginBottom: 16 },
+  locationTitle: { fontSize: 18, fontWeight: "600", marginBottom: 12 },
+  locationChip: {
+    backgroundColor: "#f8f4f0",
+    borderRadius: 12,
+    padding: 12,
+    marginRight: 10,
+    width: 180,
+    borderWidth: 2,
+    borderColor: "transparent",
+  },
+  locationChipActive: { borderColor: "#6F4E37", backgroundColor: "#6F4E37" },
+  locationChipName: { fontSize: 14, fontWeight: "600", color: "#333" },
+  locationChipAddr: { fontSize: 12, color: "#666", marginTop: 2 },
+  locationChipTextActive: { color: "#fff" },
   footer: {
     padding: 20,
     borderTopWidth: 1,
@@ -178,5 +235,6 @@ const styles = StyleSheet.create({
     padding: 16,
     alignItems: "center",
   },
+  orderButtonDisabled: { opacity: 0.5 },
   orderButtonText: { color: "#fff", fontSize: 18, fontWeight: "600" },
 });
