@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { Location } from "@/lib/types";
+import { Location, User } from "@/lib/types";
 import api from "@/lib/api";
 import LocationFormModal from "@/components/location-form-modal";
+import StaffFormModal from "@/components/staff-form-modal";
 
 export default function SettingsPage() {
   const { user } = useAuth();
@@ -16,9 +17,14 @@ export default function SettingsPage() {
   const [showLocationForm, setShowLocationForm] = useState(false);
   const [editLocation, setEditLocation] = useState<Location | undefined>();
 
+  const [staffMembers, setStaffMembers] = useState<User[]>([]);
+  const [showStaffForm, setShowStaffForm] = useState(false);
+  const [updatingRole, setUpdatingRole] = useState<string | null>(null);
+
   useEffect(() => {
     if (user?.role === "owner") {
       api.get("/locations/").then(({ data }) => setLocations(data)).catch(() => {});
+      api.get("/users/staff").then(({ data }) => setStaffMembers(data)).catch(() => {});
     }
   }, [user?.role]);
 
@@ -48,6 +54,24 @@ export default function SettingsPage() {
     });
     setShowLocationForm(false);
     setEditLocation(undefined);
+  }
+
+  function handleStaffSave(newUser: User) {
+    setStaffMembers((prev) => [...prev, newUser]);
+    setShowStaffForm(false);
+  }
+
+  async function toggleRole(member: User) {
+    const newRole = member.role === "staff" ? "owner" : "staff";
+    setUpdatingRole(member.id);
+    try {
+      const { data } = await api.put(`/users/${member.id}/role`, { role: newRole });
+      setStaffMembers((prev) => prev.map((m) => (m.id === data.id ? data : m)));
+    } catch {
+      // ignore
+    } finally {
+      setUpdatingRole(null);
+    }
   }
 
   return (
@@ -102,6 +126,57 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      {/* Staff Section (owner only) */}
+      {user?.role === "owner" && (
+        <div className="mt-8 rounded-xl border border-gray-200 bg-white p-6">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-gray-900">Staff</h2>
+            <button
+              onClick={() => setShowStaffForm(true)}
+              className="rounded-lg bg-amber-800 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-900"
+            >
+              + Add Staff
+            </button>
+          </div>
+          <div className="mt-4 divide-y divide-gray-100 rounded-lg border border-gray-200">
+            {staffMembers.length === 0 && (
+              <p className="px-4 py-6 text-center text-sm text-gray-400">
+                No staff members yet
+              </p>
+            )}
+            {staffMembers.map((member) => (
+              <div
+                key={member.id}
+                className="flex items-center justify-between px-4 py-3"
+              >
+                <div>
+                  <p className="text-sm font-medium text-gray-900">{member.full_name}</p>
+                  <p className="text-xs text-gray-500">{member.email}</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 capitalize">
+                    {member.role}
+                  </span>
+                  {member.id !== user?.id && (
+                    <button
+                      onClick={() => toggleRole(member)}
+                      disabled={updatingRole === member.id}
+                      className="text-sm text-amber-800 hover:text-amber-900 disabled:opacity-50"
+                    >
+                      {updatingRole === member.id
+                        ? "..."
+                        : member.role === "staff"
+                          ? "Make Owner"
+                          : "Make Staff"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Locations Section (owner only) */}
       {user?.role === "owner" && (
         <div className="mt-8 rounded-xl border border-gray-200 bg-white p-6">
@@ -145,6 +220,13 @@ export default function SettingsPage() {
             ))}
           </div>
         </div>
+      )}
+
+      {showStaffForm && (
+        <StaffFormModal
+          onSave={handleStaffSave}
+          onClose={() => setShowStaffForm(false)}
+        />
       )}
 
       {showLocationForm && (

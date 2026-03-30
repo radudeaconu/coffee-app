@@ -28,3 +28,14 @@ class UserResponse(BaseModel):
 
 class UserUpdate(BaseModel):
     full_name: str | None = None
+
+
+class StaffCreate(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8)
+    full_name: str = Field(min_length=1)
+    role: str = Field(default="staff", pattern="^(staff|owner)$")
+
+
+class RoleUpdate(BaseModel):
+    role: str = Field(pattern="^(staff|owner)$")
