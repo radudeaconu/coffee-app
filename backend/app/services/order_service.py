@@ -7,6 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.order import Order, OrderItem, OrderStatus
 from app.models.product import Product
+from app.models.user import User
 from app.schemas.order import OrderCreate
 
 
@@ -92,6 +93,15 @@ class OrderService:
         if not order:
             return None
         order.status = OrderStatus(status)
+
+        # Award loyalty points when order is completed (1 point per RON)
+        if OrderStatus(status) == OrderStatus.COMPLETED:
+            user_result = await db.execute(select(User).where(User.id == order.user_id))
+            user = user_result.scalar_one_or_none()
+            if user:
+                points = int(order.total_amount)
+                user.loyalty_points += points
+
         await db.commit()
         await db.refresh(order)
         return await OrderService.get_order(db, order_id)

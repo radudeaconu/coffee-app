@@ -8,6 +8,7 @@ type User = {
   full_name: string;
   role: string;
   is_active: boolean;
+  loyalty_points: number;
   created_at: string;
 };
 
