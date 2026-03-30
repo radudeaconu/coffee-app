@@ -83,6 +83,16 @@ export default function TureleMelePage() {
     setSaved(false);
   }
 
+  function toggleDay(day: number) {
+    setGrid((prev) => {
+      const next = prev.map((row) => [...row]);
+      const allSelected = next[day].every(Boolean);
+      next[day] = next[day].map(() => !allSelected);
+      return next;
+    });
+    setSaved(false);
+  }
+
   async function saveAvailability() {
     setSaving(true);
     // Convert grid to slots
@@ -169,9 +179,23 @@ export default function TureleMelePage() {
               <thead>
                 <tr>
                   <th className="w-16 px-2 py-2 text-left text-xs font-semibold text-coffee-400">Ora</th>
-                  {DAYS.map((d) => (
-                    <th key={d} className="px-1 py-2 text-center text-xs font-semibold text-coffee-400">{d}</th>
-                  ))}
+                  {DAYS.map((d, di) => {
+                    const allSelected = grid[di].every(Boolean);
+                    return (
+                      <th key={d} className="px-0.5 py-2 text-center">
+                        <button
+                          onClick={() => toggleDay(di)}
+                          className={`cursor-pointer w-full rounded-lg px-2 py-1.5 text-xs font-semibold transition-all duration-150 border ${
+                            allSelected
+                              ? "bg-coffee-600 border-coffee-700 text-white shadow-sm"
+                              : "bg-coffee-50 border-coffee-200 text-coffee-500 hover:bg-coffee-100"
+                          }`}
+                        >
+                          {d}
+                        </button>
+                      </th>
+                    );
+                  })}
                 </tr>
               </thead>
               <tbody>
