@@ -9,8 +9,14 @@ from app.schemas.product import ProductCreate, ProductUpdate
 
 class MenuService:
     @staticmethod
-    async def list_products(db: AsyncSession, category: str | None = None) -> list[Product]:
-        stmt = select(Product).where(Product.is_available == True)
+    async def list_products(
+        db: AsyncSession,
+        category: str | None = None,
+        include_unavailable: bool = False,
+    ) -> list[Product]:
+        stmt = select(Product)
+        if not include_unavailable:
+            stmt = stmt.where(Product.is_available == True)
         if category:
             stmt = stmt.where(Product.category == category)
         stmt = stmt.order_by(Product.name)

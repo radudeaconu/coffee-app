@@ -10,8 +10,12 @@ router = APIRouter()
 
 
 @router.get("/", response_model=list[ProductResponse])
-async def list_products(db: DbSession, category: str | None = None):
-    return await MenuService.list_products(db, category)
+async def list_products(
+    db: DbSession,
+    category: str | None = None,
+    include_unavailable: bool = False,
+):
+    return await MenuService.list_products(db, category, include_unavailable)
 
 
 @router.get("/{product_id}", response_model=ProductResponse)
