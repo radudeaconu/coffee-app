@@ -51,7 +51,15 @@ function RootNavigator() {
         />
         <Stack.Screen
           name="cart"
-          options={{ title: "Cos", headerTintColor: "#6F4E37" }}
+          options={{ title: "Coș", headerTintColor: "#6F4E37" }}
+        />
+        <Stack.Screen
+          name="checkout"
+          options={{ title: "Checkout", headerTintColor: "#6F4E37" }}
+        />
+        <Stack.Screen
+          name="order-confirmation"
+          options={{ headerShown: false }}
         />
       </Stack>
       <Toast />

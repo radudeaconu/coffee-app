@@ -14,6 +14,7 @@ class OrderItemCreate(BaseModel):
 class OrderCreate(BaseModel):
     location_id: uuid.UUID
     items: list[OrderItemCreate] = Field(min_length=1)
+    pickup_time: datetime | None = None
 
 
 class OrderItemResponse(BaseModel):
@@ -35,6 +36,7 @@ class OrderResponse(BaseModel):
     location_id: uuid.UUID
     status: str
     total_amount: Decimal
+    pickup_time: datetime | None = None
     items: list[OrderItemResponse]
     created_at: datetime
 

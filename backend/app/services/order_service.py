@@ -40,6 +40,7 @@ class OrderService:
             user_id=user_id,
             location_id=data.location_id,
             total_amount=total,
+            pickup_time=data.pickup_time,
             items=order_items,
         )
         db.add(order)
