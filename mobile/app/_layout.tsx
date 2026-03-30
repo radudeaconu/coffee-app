@@ -1,25 +1,16 @@
 import { useEffect } from "react";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
-import * as SplashScreen from "expo-splash-screen";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { CartProvider } from "../lib/cart";
 import { ToastProvider } from "../lib/toast";
 import { registerForPushNotifications } from "../lib/notifications";
 import Toast from "../components/toast";
 
-SplashScreen.preventAutoHideAsync().catch(() => {});
-
 function RootNavigator() {
   const { user, isLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
-
-  useEffect(() => {
-    if (!isLoading) {
-      SplashScreen.hideAsync();
-    }
-  }, [isLoading]);
 
   useEffect(() => {
     if (isLoading) return;
