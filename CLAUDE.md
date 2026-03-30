@@ -15,6 +15,16 @@ Dashboard (Next.js :3000) ─┤── Nginx (:80/:443) ── FastAPI (:8000) �
 
 Nginx routes `/api/*` → backend, `/` → dashboard. SSL via Let's Encrypt with auto-renewal.
 
+## Workflow pentru taskuri mari
+
+Taskurile mari (feature-uri noi, redesign, refactoring) se abordează astfel:
+
+1. **Planificare** — Creează un plan detaliat cu faze/pași înainte de a scrie cod. Folosește agentul Plan sau modul plan. Identifică fișierele critice, dependențele între pași și ordinea corectă.
+2. **Implementare incrementală** — Lucrează pe faze mici, nu tot odată. Fiecare fază trebuie să fie funcțională independent.
+3. **Testare după fiecare pas** — Rulează `pytest -v` (backend) și `npx tsc --noEmit` (frontend) după fiecare fază pentru a verifica că nu s-a stricat nimic.
+4. **Commit după fiecare pas** — Creează un commit descriptiv imediat ce testele trec. Nu acumula mai multe faze într-un singur commit.
+5. **Push la final** — Push la remote după ce toate fazele sunt complete și testate, sau la cererea utilizatorului.
+
 ## Common Commands
 
 ```bash
@@ -55,10 +65,10 @@ docker compose -f docker-compose.prod.yml logs -f nginx
 
 The FastAPI backend lives in `backend/app/` and follows a layered pattern:
 
-- **`api/v1/`** — Route handlers (users, menu, orders, locations, analytics). Each file is a FastAPI `APIRouter`.
+- **`api/v1/`** — Route handlers (users, menu, orders, locations, analytics, availability). Each file is a FastAPI `APIRouter`.
 - **`api/deps.py`** — Shared FastAPI dependencies: `DbSession` (annotated type), `CurrentUser` (JWT-authenticated user), `get_current_user`.
-- **`services/`** — Business logic layer. Routers delegate to services (`UserService`, `MenuService`, `OrderService`, `LocationService`).
-- **`schemas/`** — Pydantic request/response models (`user.py`, `token.py`, `product.py`, `order.py`, `location.py`). Use `ConfigDict(from_attributes=True)` for SQLAlchemy serialization.
+- **`services/`** — Business logic layer. Routers delegate to services (`UserService`, `MenuService`, `OrderService`, `LocationService`, `AvailabilityService`, `NotificationService`).
+- **`schemas/`** — Pydantic request/response models (`user.py`, `token.py`, `product.py`, `order.py`, `location.py`, `availability.py`). Use `ConfigDict(from_attributes=True)` for SQLAlchemy serialization.
 - **`models/`** — SQLAlchemy 2.0 models using `Mapped[]` type annotations, UUID primary keys. All models are imported in `models/__init__.py`. Alembic discovers them via `import app.models` in `alembic/env.py`.
 - **`agents/`** — LangChain agent stubs (recommendation, stock, flow, chatbot). Not yet wired to routes.
 - **`scripts/seed.py`** — Seed script that inserts sample locations and products. Idempotent (skips if data exists).
@@ -82,28 +92,37 @@ Tests live in `backend/tests/` and use pytest + pytest-asyncio with SQLite (aios
 
 The Expo (SDK 54) mobile app lives in `mobile/` using expo-router v6 file-based navigation:
 
-- **`app/_layout.tsx`** — Root layout wraps `AuthProvider` → `CartProvider` → `RootNavigator`. Redirects to auth or tabs based on login state.
+- **`app/_layout.tsx`** — Root layout wraps `AuthProvider` → `CartProvider` → `ToastProvider` → `RootNavigator`. Redirects to auth or tabs based on login state. Shows a branded loading spinner during auth check.
 - **`app/(auth)/`** — Login and register screens with real form state and API calls.
-- **`app/(tabs)/`** — Tab navigator: Home, Menu, Orders, Profile. Cart badge icon in header.
-- **`app/product/[id].tsx`** — Product detail screen with quantity selector and Add to Cart.
-- **`app/cart.tsx`** — Cart screen with quantity controls, location picker, and place order.
-- **`lib/auth.ts`** — `AuthProvider` context: signIn, signUp, signOut. Persists JWT in SecureStore.
+- **`app/(tabs)/`** — Tab navigator: Acasă, Meniu, Comenzi, AI, Profil. Cart badge icon in header.
+- **`app/(tabs)/ai.tsx`** — AI tab with 6 agent cards (Fidelizare + Operațional), each navigable to placeholder screens.
+- **`app/agents/`** — 6 placeholder screens for AI agents with mock data and "Disponibil în curând" badge.
+- **`app/product/[id].tsx`** — Product detail screen with quantity selector and Add to Cart (toast confirmation).
+- **`app/cart.tsx`** — Cart screen with quantity controls, "Alege ora de ridicare" button.
+- **`app/checkout.tsx`** — Location picker, day toggle (Azi/Mâine), 15-minute time grid (08:00–18:00).
+- **`app/order-confirmation.tsx`** — Order number, location, pickup time, "Vei primi o notificare" message.
+- **`lib/auth.ts`** — `AuthProvider` context: signIn, signUp, signOut. Persists JWT in SecureStore. Includes `loyalty_points` on User type.
 - **`lib/cart.ts`** — `CartProvider` context: addItem, removeItem, updateQuantity, clearCart, getTotal.
 - **`lib/api.ts`** — Axios instance with base URL from `EXPO_PUBLIC_API_URL` env var. Auto-attaches Bearer token from SecureStore.
+- **`lib/toast.ts`** — ToastProvider context with `showToast(message)`, auto-dismiss after 2s.
+- **`lib/notifications.ts`** — Push notification registration (Expo Push API), local notification helper.
+- **`components/toast.tsx`** — Animated toast component at bottom of screen.
 - **`.env`** — Set `EXPO_PUBLIC_API_URL` to backend URL (e.g., `https://radu194.go.ro/api/v1`).
 
 ### Ecrane principale
 
-- **Splash Screen** → **Autentificare** (login / cont nou) → **Home**
-- **Home** — meniu cu categorii filtrabile, secțiune "Populare azi", search
+- **Autentificare** (login / cont nou) → **Home**
+- **Home** — search bar, secțiune "Populare azi", categorii filtrabile
+- **Meniu** — search + category chips, product grid
 - **Coș** — gestionare produse, cantități, total
-- **Checkout** — selectare oră pick-up din grile 15 minute (08:00–18:00)
+- **Checkout** — selectare locație + oră pick-up din grile 15 minute (08:00–18:00)
 - **Confirmare comandă** — număr comandă, locație, ora ridicare
-- **Profil** — istoric comenzi, puncte loyalty, deconectare
+- **Profil** — puncte loyalty, deconectare
+- **AI** — 6 agenți AI cu ecrane placeholder (Profil Client, Oferte Dinamice, Anti-Churn, Inventar Predictiv, Planificare Ture, Prețuri Dinamice)
 
 ### Workflow client (pas cu pas)
 
-1. Deschide app → Splash 1.8s → Autentificare
+1. Deschide app → Autentificare
 2. Răsfoiește meniu → Filtrează categorie → Adaugă în coș (toast confirmare)
 3. Merge la coș → Modifică cantități → Apasă "Alege ora de ridicare"
 4. Selectează interval orar → Plasează comanda
@@ -117,25 +136,32 @@ The Expo (SDK 54) mobile app lives in `mobile/` using expo-router v6 file-based 
 
 ### Notificări push (3 momente)
 
-- La plasarea comenzii: confirmare + număr comandă
-- Când barista marchează "Gata": "Comanda ta e pregătită!"
-- Reminder cu 10 min înainte de ora aleasă
+- La plasarea comenzii: confirmare + număr comandă (notificare locală)
+- Când barista marchează "Gata": "Comanda ta e pregătită!" (push din backend via Expo Push API)
+- Reminder cu 10 min înainte de ora aleasă (deferred)
 
 ## Dashboard Structure
 
-The Next.js 14 staff dashboard lives in `dashboard/` using the App Router with Tailwind CSS v4:
+The Next.js 14 staff dashboard lives in `dashboard/` using the App Router with Tailwind CSS v4. UI is in Romanian with a coffee-brown design system (#6F4E37 primary, `coffee-50` to `coffee-900` tokens defined in `globals.css` via `@theme`).
 
-- **`app/login/page.tsx`** — Login page (wraps its own `AuthProvider` since it's outside the dashboard layout).
+- **`app/globals.css`** — Tailwind v4 `@theme` block with coffee color palette, Inter font, cream background.
+- **`app/layout.tsx`** — Root layout with Inter font (next/font/google), `lang="ro"`.
+- **`app/login/page.tsx`** — Login page with coffee-themed gradient background.
 - **`app/(dashboard)/layout.tsx`** — Authenticated layout: `AuthProvider` → `AuthGuard` → `Sidebar` + main content area.
-- **`app/(dashboard)/dashboard/page.tsx`** — Overview with stat cards (revenue, orders, active, top product) + recent orders table.
-- **`app/(dashboard)/orders/page.tsx`** — Order management with status filter chips, quick status updates, detail modal, 30s auto-refresh.
+- **`app/(dashboard)/dashboard/page.tsx`** — Overview with stat cards (venit, comenzi, active, produs popular) + comenzi recente + produse populare.
+- **`app/(dashboard)/orders/page.tsx`** — Order management with Romanian status filter chips, quick status updates, detail modal, 30s auto-refresh.
 - **`app/(dashboard)/menu/page.tsx`** — Product grid with category tabs, CRUD modals, availability toggle.
-- **`app/(dashboard)/settings/page.tsx`** — Profile editing + staff management (owner) + location management (owner).
-- **`app/(dashboard)/analytics/page.tsx`** — Placeholder (analytics shown on dashboard overview).
+- **`app/(dashboard)/analytics/page.tsx`** — Bar charts (top produse), revenue table with real API data.
+- **`app/(dashboard)/settings/page.tsx`** — Profil editing + staff management (owner) + location management (owner).
+- **`app/(dashboard)/inventar/page.tsx`** — (Owner) Agent 4: Inventar Predictiv — stock levels, auto-order suggestions, critical alerts (mock data).
+- **`app/(dashboard)/ture/page.tsx`** — (Owner) Agent 5: Planificare Ture — weekly schedule grid, barista assignments, volume heatmap (mock data).
+- **`app/(dashboard)/preturi/page.tsx`** — (Owner) Agent 6: Prețuri Dinamice — Happy Hour status, promotions, price elasticity (mock data).
+- **`app/(dashboard)/turele-mele/page.tsx`** — (Staff) Current week shifts + interactive availability grid for next week. Day headers are toggle buttons to select/deselect all hours for that day. Saves to `POST /availability/`.
 - **`lib/auth-context.tsx`** — `AuthProvider` with `login()`, `logout()`, validates staff/owner role. Token in localStorage.
 - **`lib/api.ts`** — Axios instance. Uses `/api/v1` (relative) in production, `NEXT_PUBLIC_API_URL` env var for local dev.
-- **`lib/types.ts`** — TypeScript interfaces for `User`, `Product`, `Order`, `OrderItem`, `Location`.
-- **`components/`** — `sidebar.tsx`, `auth-guard.tsx`, `stat-card.tsx`, `order-status-badge.tsx`, `order-detail-modal.tsx`, `product-form-modal.tsx`, `confirm-dialog.tsx`, `location-form-modal.tsx`, `staff-form-modal.tsx`.
+- **`lib/types.ts`** — TypeScript interfaces for `User`, `Product`, `Order`, `OrderItem`, `Location`, `StaffAvailability`.
+- **`components/sidebar.tsx`** — Dark coffee-900 sidebar with role-based navigation (staff sees "Turele Mele", owner sees AI agent pages under "Agenti AI" section).
+- **`components/`** — `auth-guard.tsx`, `stat-card.tsx`, `order-status-badge.tsx`, `order-detail-modal.tsx`, `product-form-modal.tsx`, `confirm-dialog.tsx`, `location-form-modal.tsx`, `staff-form-modal.tsx`.
 
 For local development, create `dashboard/.env.local` with `NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1`.
 
@@ -148,6 +174,7 @@ For local development, create `dashboard/.env.local` with `NEXT_PUBLIC_API_URL=h
 - **Environment variables**: All config via env vars, never hardcoded. `.env` for local, GitHub Secrets for production.
 - **Docker networking**: In `docker-compose.prod.yml`, nginx uses `resolver 127.0.0.11` with variable-based proxy_pass for runtime DNS resolution (avoids startup crashes if containers aren't ready).
 - **bcrypt pinning**: `bcrypt==4.0.1` is required for passlib compatibility. Do not upgrade without testing.
+- **Currency**: `lei` (RON) throughout both mobile and dashboard. Not `$`.
 
 ## CI/CD
 
@@ -163,8 +190,8 @@ For local development, create `dashboard/.env.local` with `NEXT_PUBLIC_API_URL=h
 |--------|------|------|-------------|
 | POST | `/api/v1/users/register` | No | Create account |
 | POST | `/api/v1/users/login` | No | Get JWT token |
-| GET | `/api/v1/users/me` | Yes | Current user profile |
-| PUT | `/api/v1/users/me` | Yes | Update profile |
+| GET | `/api/v1/users/me` | Yes | Current user profile (includes loyalty_points) |
+| PUT | `/api/v1/users/me` | Yes | Update profile (full_name, push_token) |
 | GET | `/api/v1/users/staff` | Owner | List staff/owner users |
 | POST | `/api/v1/users/staff` | Owner | Create staff account |
 | PUT | `/api/v1/users/{id}/role` | Owner | Change user role |
@@ -174,9 +201,9 @@ For local development, create `dashboard/.env.local` with `NEXT_PUBLIC_API_URL=h
 | PUT | `/api/v1/menu/{id}` | No | Update product |
 | DELETE | `/api/v1/menu/{id}` | No | Soft-delete product |
 | GET | `/api/v1/orders/` | Yes | List orders (staff sees all, customers see own) |
-| POST | `/api/v1/orders/` | Yes | Place order |
+| POST | `/api/v1/orders/` | Yes | Place order (with pickup_time) |
 | GET | `/api/v1/orders/{id}` | Yes | Get order details |
-| PATCH | `/api/v1/orders/{id}/status` | Staff | Update order status |
+| PATCH | `/api/v1/orders/{id}/status` | Staff | Update order status (triggers push on "ready") |
 | GET | `/api/v1/locations/` | No | List locations |
 | GET | `/api/v1/locations/{id}` | No | Get location |
 | POST | `/api/v1/locations/` | Staff | Create location |
@@ -184,6 +211,9 @@ For local development, create `dashboard/.env.local` with `NEXT_PUBLIC_API_URL=h
 | GET | `/api/v1/analytics/revenue` | Staff | Revenue totals (`?start_date=`, `?end_date=`) |
 | GET | `/api/v1/analytics/popular-items` | Staff | Top products by order volume |
 | GET | `/api/v1/analytics/order-volume` | Staff | Order counts + active orders |
+| POST | `/api/v1/availability/` | Staff/Owner | Set weekly availability (replaces existing for that week) |
+| GET | `/api/v1/availability/` | Staff/Owner | Get own availability (`?week_start_date=`) |
+| GET | `/api/v1/availability/all` | Owner | Get all staff availability (`?week_start_date=`) |
 
 ## Arhitectura Agenților AI
 
@@ -219,13 +249,16 @@ Agenții sunt organizați în două categorii și două layere de execuție.
 - Output: Comandă automată furnizori + alerte stoc critic
 - Exemplu: "Comandă automată: lapte ovăz +15kg, boabe espresso +3kg"
 - Rulează: zilnic la 22:00
+- Dashboard: `/inventar` — stock levels, auto-order suggestions, critical alerts (owner only)
 
 **Agent 5: Planificare Ture**
-- Rol: Optimizează programul bariștilor pe baza volumului previzionat
-- Input: Heatmap comenzi per oră/zi, disponibilitate angajați, output Agent 4
+- Rol: Optimizează programul bariștilor pe baza volumului previzionat și disponibilității
+- Input: Heatmap comenzi per oră/zi, disponibilitate angajați (din `/availability/`), output Agent 4
 - Output: Program săptămânal optimizat per locație
 - Exemplu: "Luni 8–10: 2 bariști · 10–14: 1 barista · Vineri 17–19: 3 bariști"
 - Rulează: joi seara pentru săptămâna următoare
+- Dashboard owner: `/ture` — weekly schedule grid, barista assignments, volume heatmap
+- Dashboard staff: `/turele-mele` — current week shifts + interactive availability grid for next week
 
 **Agent 6: Prețuri Dinamice**
 - Rol: Ajustează prețuri/oferte real-time pentru a maximiza vânzările
@@ -233,6 +266,7 @@ Agenții sunt organizați în două categorii și două layere de execuție.
 - Output: Activare/dezactivare automată "Happy Hour" și promoții contextuale
 - Exemplu: 14:00–16:00 volum mic → Happy Hour -15% automat → +34% comenzi
 - Rulează: continuu, evaluare la fiecare 15 minute
+- Dashboard: `/preturi` — Happy Hour status, promotions, price elasticity table (owner only)
 
 ### Orchestrare agenți (flux date)
 
