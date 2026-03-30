@@ -59,6 +59,24 @@ class OrderService:
         return list(result.scalars().all())
 
     @staticmethod
+    async def get_all_orders(
+        db: AsyncSession,
+        status: str | None = None,
+        limit: int | None = None,
+    ) -> list[Order]:
+        stmt = (
+            select(Order)
+            .options(selectinload(Order.items).selectinload(OrderItem.product))
+            .order_by(Order.created_at.desc())
+        )
+        if status:
+            stmt = stmt.where(Order.status == OrderStatus(status))
+        if limit:
+            stmt = stmt.limit(limit)
+        result = await db.execute(stmt)
+        return list(result.scalars().all())
+
+    @staticmethod
     async def get_order(db: AsyncSession, order_id: uuid.UUID) -> Order | None:
         result = await db.execute(
             select(Order)

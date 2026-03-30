@@ -19,14 +19,23 @@ async def create_order(data: OrderCreate, current_user: CurrentUser, db: DbSessi
 
 
 @router.get("/", response_model=list[OrderResponse])
-async def list_orders(current_user: CurrentUser, db: DbSession):
+async def list_orders(
+    current_user: CurrentUser,
+    db: DbSession,
+    status: str | None = None,
+    limit: int | None = None,
+):
+    if current_user.role in ("staff", "owner"):
+        return await OrderService.get_all_orders(db, status, limit)
     return await OrderService.get_orders(db, current_user.id)
 
 
 @router.get("/{order_id}", response_model=OrderResponse)
 async def get_order(order_id: uuid.UUID, current_user: CurrentUser, db: DbSession):
     order = await OrderService.get_order(db, order_id)
-    if not order or order.user_id != current_user.id:
+    if not order:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+    if order.user_id != current_user.id and current_user.role not in ("staff", "owner"):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
     return order
 
