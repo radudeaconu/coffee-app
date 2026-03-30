@@ -35,6 +35,9 @@ docker compose logs -f backend
 # Seed database with sample data (locations + products)
 docker compose exec backend python -m app.scripts.seed
 
+# Run backend tests (uses SQLite, no Docker needed)
+cd backend && pip install -r requirements.txt && pytest -v
+
 # Mobile development (not containerized)
 cd mobile && npm install && npx expo start --clear
 
@@ -66,6 +69,15 @@ The FastAPI backend lives in `backend/app/` and follows a layered pattern:
 
 All database access is async (asyncpg + SQLAlchemy async). The backend Dockerfile sets `PYTHONPATH=/app`.
 
+### Testing
+
+Tests live in `backend/tests/` and use pytest + pytest-asyncio with SQLite (aiosqlite) instead of Postgres for speed. Config is in `backend/pyproject.toml` (`asyncio_mode = "auto"`).
+
+- **`conftest.py`** — Fixtures: `clean_tables` (autouse, creates/drops tables per test), `db_session`, `client` (httpx `AsyncClient` with ASGI transport), `customer_client`/`staff_client`/`owner_client` (pre-authenticated), `sample_product`/`sample_location` (seed data).
+- **Test files** — `test_users.py`, `test_menu.py`, `test_orders.py`, `test_locations.py`, `test_analytics.py`, `test_health.py`. Integration tests that hit the API via httpx, not unit tests of services.
+- The `get_db` dependency is overridden in fixtures to use the SQLite test session.
+- When tests need multiple roles in one test, pass `headers=_auth_headers(user)` per-request instead of using the `*_client` fixtures (they share the same underlying client).
+
 ## Mobile Structure
 
 The Expo (SDK 54) mobile app lives in `mobile/` using expo-router v6 file-based navigation:
@@ -80,6 +92,24 @@ The Expo (SDK 54) mobile app lives in `mobile/` using expo-router v6 file-based 
 - **`lib/api.ts`** — Axios instance with base URL from `EXPO_PUBLIC_API_URL` env var. Auto-attaches Bearer token from SecureStore.
 - **`.env`** — Set `EXPO_PUBLIC_API_URL` to backend URL (e.g., `https://radu194.go.ro/api/v1`).
 
+## Dashboard Structure
+
+The Next.js 14 staff dashboard lives in `dashboard/` using the App Router with Tailwind CSS v4:
+
+- **`app/login/page.tsx`** — Login page (wraps its own `AuthProvider` since it's outside the dashboard layout).
+- **`app/(dashboard)/layout.tsx`** — Authenticated layout: `AuthProvider` → `AuthGuard` → `Sidebar` + main content area.
+- **`app/(dashboard)/dashboard/page.tsx`** — Overview with stat cards (revenue, orders, active, top product) + recent orders table.
+- **`app/(dashboard)/orders/page.tsx`** — Order management with status filter chips, quick status updates, detail modal, 30s auto-refresh.
+- **`app/(dashboard)/menu/page.tsx`** — Product grid with category tabs, CRUD modals, availability toggle.
+- **`app/(dashboard)/settings/page.tsx`** — Profile editing + staff management (owner) + location management (owner).
+- **`app/(dashboard)/analytics/page.tsx`** — Placeholder (analytics shown on dashboard overview).
+- **`lib/auth-context.tsx`** — `AuthProvider` with `login()`, `logout()`, validates staff/owner role. Token in localStorage.
+- **`lib/api.ts`** — Axios instance. Uses `/api/v1` (relative) in production, `NEXT_PUBLIC_API_URL` env var for local dev.
+- **`lib/types.ts`** — TypeScript interfaces for `User`, `Product`, `Order`, `OrderItem`, `Location`.
+- **`components/`** — `sidebar.tsx`, `auth-guard.tsx`, `stat-card.tsx`, `order-status-badge.tsx`, `order-detail-modal.tsx`, `product-form-modal.tsx`, `confirm-dialog.tsx`, `location-form-modal.tsx`, `staff-form-modal.tsx`.
+
+For local development, create `dashboard/.env.local` with `NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1`.
+
 ## Key Patterns
 
 - **Adding a new model**: Create in `models/`, import in `models/__init__.py`, then generate migration. Do NOT import models in `db/base.py` (circular import risk).
@@ -90,10 +120,10 @@ The Expo (SDK 54) mobile app lives in `mobile/` using expo-router v6 file-based 
 - **Docker networking**: In `docker-compose.prod.yml`, nginx uses `resolver 127.0.0.11` with variable-based proxy_pass for runtime DNS resolution (avoids startup crashes if containers aren't ready).
 - **bcrypt pinning**: `bcrypt==4.0.1` is required for passlib compatibility. Do not upgrade without testing.
 
-## Deployment
+## CI/CD
 
-- Push to `main` triggers `.github/workflows/deploy.yml` on the self-hosted runner.
-- The runner checks out code, creates `.env` from GitHub Secrets, builds images, runs migrations, and starts containers.
+- **Tests**: `.github/workflows/test.yml` runs `pytest` on every push (all branches) and every PR to main. Uses Python 3.12 + SQLite on `ubuntu-latest` (GitHub-hosted runners).
+- **Deploy**: `.github/workflows/deploy.yml` triggers on push to `main` on the self-hosted runner. Creates `.env` from GitHub Secrets, builds images, runs migrations, starts containers.
 - SSL certs are in Docker named volumes (`certbot-certs`, `certbot-webroot`) and persist across deploys.
 - `infrastructure/certbot/init-letsencrypt.sh` is a one-time script for initial cert provisioning.
 - Production domain: `radu194.go.ro`
@@ -106,12 +136,22 @@ The Expo (SDK 54) mobile app lives in `mobile/` using expo-router v6 file-based 
 | POST | `/api/v1/users/login` | No | Get JWT token |
 | GET | `/api/v1/users/me` | Yes | Current user profile |
 | PUT | `/api/v1/users/me` | Yes | Update profile |
-| GET | `/api/v1/menu/` | No | List products (optional `?category=`) |
+| GET | `/api/v1/users/staff` | Owner | List staff/owner users |
+| POST | `/api/v1/users/staff` | Owner | Create staff account |
+| PUT | `/api/v1/users/{id}/role` | Owner | Change user role |
+| GET | `/api/v1/menu/` | No | List products (`?category=`, `?include_unavailable=`) |
 | GET | `/api/v1/menu/{id}` | No | Get product |
 | POST | `/api/v1/menu/` | No | Create product |
-| GET | `/api/v1/orders/` | Yes | List user's orders |
+| PUT | `/api/v1/menu/{id}` | No | Update product |
+| DELETE | `/api/v1/menu/{id}` | No | Soft-delete product |
+| GET | `/api/v1/orders/` | Yes | List orders (staff sees all, customers see own) |
 | POST | `/api/v1/orders/` | Yes | Place order |
 | GET | `/api/v1/orders/{id}` | Yes | Get order details |
 | PATCH | `/api/v1/orders/{id}/status` | Staff | Update order status |
 | GET | `/api/v1/locations/` | No | List locations |
+| GET | `/api/v1/locations/{id}` | No | Get location |
 | POST | `/api/v1/locations/` | Staff | Create location |
+| PUT | `/api/v1/locations/{id}` | Staff | Update location |
+| GET | `/api/v1/analytics/revenue` | Staff | Revenue totals (`?start_date=`, `?end_date=`) |
+| GET | `/api/v1/analytics/popular-items` | Staff | Top products by order volume |
+| GET | `/api/v1/analytics/order-volume` | Staff | Order counts + active orders |
