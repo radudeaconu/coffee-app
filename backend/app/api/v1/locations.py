@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import CurrentUser, DbSession
-from app.schemas.location import LocationCreate, LocationResponse
+from app.schemas.location import LocationCreate, LocationResponse, LocationUpdate
 from app.services.location_service import LocationService
 
 router = APIRouter()
@@ -27,3 +27,15 @@ async def create_location(data: LocationCreate, current_user: CurrentUser, db: D
     if current_user.role not in ("staff", "owner"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
     return await LocationService.create_location(db, data)
+
+
+@router.put("/{location_id}", response_model=LocationResponse)
+async def update_location(
+    location_id: uuid.UUID, data: LocationUpdate, current_user: CurrentUser, db: DbSession
+):
+    if current_user.role not in ("staff", "owner"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
+    location = await LocationService.update_location(db, location_id, data)
+    if not location:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Location not found")
+    return location
