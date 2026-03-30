@@ -1,0 +1,49 @@
+export interface User {
+  id: string;
+  email: string;
+  full_name: string;
+  role: "customer" | "staff" | "owner";
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  description: string | null;
+  price: string;
+  category: string;
+  image_url: string | null;
+  is_available: boolean;
+  created_at: string;
+}
+
+export interface OrderItem {
+  id: string;
+  product_id: string;
+  product_name: string | null;
+  quantity: number;
+  unit_price: string;
+  customizations: Record<string, unknown> | null;
+}
+
+export interface Order {
+  id: string;
+  user_id: string;
+  location_id: string;
+  status: "pending" | "preparing" | "ready" | "completed" | "cancelled";
+  total_amount: string;
+  items: OrderItem[];
+  created_at: string;
+}
+
+export interface Location {
+  id: string;
+  name: string;
+  address: string;
+  latitude: number | null;
+  longitude: number | null;
+  is_active: boolean;
+  opening_hours: Record<string, string> | null;
+  created_at: string;
+}
