@@ -6,11 +6,13 @@ import {
   Image,
   TouchableOpacity,
   ScrollView,
+  TextInput,
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import api from "../../lib/api";
 
 type Product = {
@@ -34,6 +36,7 @@ export default function MenuScreen() {
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>([]);
   const [category, setCategory] = useState("all");
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -82,9 +85,28 @@ export default function MenuScreen() {
     );
   }
 
+  const filtered = search.trim()
+    ? products.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()))
+    : products;
+
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Meniu</Text>
+      <View style={styles.searchContainer}>
+        <Ionicons name="search-outline" size={20} color="#999" style={styles.searchIcon} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Caută..."
+          placeholderTextColor="#999"
+          value={search}
+          onChangeText={setSearch}
+        />
+        {search.length > 0 && (
+          <TouchableOpacity onPress={() => setSearch("")}>
+            <Ionicons name="close-circle" size={20} color="#999" />
+          </TouchableOpacity>
+        )}
+      </View>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -117,7 +139,7 @@ export default function MenuScreen() {
         />
       ) : (
         <FlatList
-          data={products}
+          data={filtered}
           keyExtractor={(item) => item.id}
           renderItem={renderProduct}
           contentContainerStyle={styles.list}
@@ -141,6 +163,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     marginBottom: 12,
   },
+  searchContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#f5f5f5",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    marginHorizontal: 24,
+    marginBottom: 12,
+  },
+  searchIcon: { marginRight: 8 },
+  searchInput: { flex: 1, paddingVertical: 10, fontSize: 15, color: "#333" },
   chipRow: { maxHeight: 44, marginBottom: 8 },
   chipRowContent: { paddingHorizontal: 20, gap: 8 },
   chip: {
