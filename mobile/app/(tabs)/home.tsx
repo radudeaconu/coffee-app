@@ -27,9 +27,9 @@ type Product = {
 
 function getGreeting() {
   const h = new Date().getHours();
-  if (h < 12) return "Good morning";
-  if (h < 17) return "Good afternoon";
-  return "Good evening";
+  if (h < 12) return "Bună dimineața";
+  if (h < 17) return "Bună ziua";
+  return "Bună seara";
 }
 
 export default function HomeScreen() {
@@ -50,10 +50,10 @@ export default function HomeScreen() {
       <Text style={styles.greeting}>
         {getGreeting()}, {firstName}!
       </Text>
-      <Text style={styles.subtitle}>What would you like to order today?</Text>
+      <Text style={styles.subtitle}>Ce ai dori să comanzi azi?</Text>
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Nearby Locations</Text>
+        <Text style={styles.sectionTitle}>Locații</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           {locations.map((loc) => (
             <View key={loc.id} style={styles.locationCard}>
@@ -62,16 +62,16 @@ export default function HomeScreen() {
             </View>
           ))}
           {locations.length === 0 && (
-            <Text style={styles.placeholder}>Loading locations...</Text>
+            <Text style={styles.placeholder}>Se încarcă locațiile...</Text>
           )}
         </ScrollView>
       </View>
 
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Featured Items</Text>
+          <Text style={styles.sectionTitle}>Populare azi</Text>
           <TouchableOpacity onPress={() => router.push("/(tabs)/menu")}>
-            <Text style={styles.viewAll}>View Full Menu</Text>
+            <Text style={styles.viewAll}>Vezi tot meniul</Text>
           </TouchableOpacity>
         </View>
         <FlatList
@@ -91,12 +91,12 @@ export default function HomeScreen() {
                 {item.name}
               </Text>
               <Text style={styles.productPrice}>
-                ${Number(item.price).toFixed(2)}
+                {Number(item.price).toFixed(2)} lei
               </Text>
             </TouchableOpacity>
           )}
           ListEmptyComponent={
-            <Text style={styles.placeholder}>Loading featured items...</Text>
+            <Text style={styles.placeholder}>Se încarcă produsele...</Text>
           }
         />
       </View>

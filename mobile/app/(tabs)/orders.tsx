@@ -24,12 +24,19 @@ type Order = {
   created_at: string;
 };
 
+const STATUS_LABELS: Record<string, string> = {
+  pending: "Nouă",
+  preparing: "În preparare",
+  ready: "Gata de ridicare",
+  completed: "Ridicată",
+  cancelled: "Anulată",
+};
+
 const STATUS_COLORS: Record<string, string> = {
   pending: "#f0ad4e",
-  confirmed: "#5bc0de",
   preparing: "#0275d8",
   ready: "#5cb85c",
-  delivered: "#6c757d",
+  completed: "#6c757d",
   cancelled: "#d9534f",
 };
 
@@ -59,7 +66,7 @@ export default function OrdersScreen() {
 
   function formatDate(iso: string) {
     const d = new Date(iso);
-    return d.toLocaleDateString(undefined, {
+    return d.toLocaleDateString("ro-RO", {
       month: "short",
       day: "numeric",
       hour: "2-digit",
@@ -91,7 +98,7 @@ export default function OrdersScreen() {
       }
       ListEmptyComponent={
         <View style={styles.center}>
-          <Text style={styles.emptyText}>No orders yet</Text>
+          <Text style={styles.emptyText}>Nu ai comenzi încă</Text>
         </View>
       }
       renderItem={({ item }) => (
@@ -105,18 +112,18 @@ export default function OrdersScreen() {
               ]}
             >
               <Text style={styles.statusText}>
-                {item.status.charAt(0).toUpperCase() + item.status.slice(1)}
+                {STATUS_LABELS[item.status] || item.status}
               </Text>
             </View>
           </View>
           {item.items.map((oi, idx) => (
             <Text key={idx} style={styles.itemLine}>
-              {oi.quantity}× {oi.product_name || "Item"} — $
-              {(Number(oi.unit_price) * oi.quantity).toFixed(2)}
+              {oi.quantity}× {oi.product_name || "Produs"} —{" "}
+              {(Number(oi.unit_price) * oi.quantity).toFixed(2)} lei
             </Text>
           ))}
           <Text style={styles.total}>
-            Total: ${Number(item.total_amount).toFixed(2)}
+            Total: {Number(item.total_amount).toFixed(2)} lei
           </Text>
         </View>
       )}

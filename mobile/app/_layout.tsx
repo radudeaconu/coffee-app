@@ -1,13 +1,24 @@
 import { useEffect } from "react";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
+import * as SplashScreen from "expo-splash-screen";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { CartProvider } from "../lib/cart";
+import { ToastProvider } from "../lib/toast";
+import Toast from "../components/toast";
+
+SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
   const { user, isLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+
+  useEffect(() => {
+    if (!isLoading) {
+      SplashScreen.hideAsync();
+    }
+  }, [isLoading]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -23,25 +34,28 @@ function RootNavigator() {
 
   if (isLoading) {
     return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-        <ActivityIndicator size="large" color="#6F4E37" />
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#6F4E37" }}>
+        <ActivityIndicator size="large" color="#fff" />
       </View>
     );
   }
 
   return (
-    <Stack>
-      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-      <Stack.Screen
-        name="product/[id]"
-        options={{ title: "Product", headerTintColor: "#6F4E37" }}
-      />
-      <Stack.Screen
-        name="cart"
-        options={{ title: "Cart", headerTintColor: "#6F4E37" }}
-      />
-    </Stack>
+    <>
+      <Stack>
+        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="product/[id]"
+          options={{ title: "Produs", headerTintColor: "#6F4E37" }}
+        />
+        <Stack.Screen
+          name="cart"
+          options={{ title: "Cos", headerTintColor: "#6F4E37" }}
+        />
+      </Stack>
+      <Toast />
+    </>
   );
 }
 
@@ -49,7 +63,9 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <CartProvider>
-        <RootNavigator />
+        <ToastProvider>
+          <RootNavigator />
+        </ToastProvider>
       </CartProvider>
     </AuthProvider>
   );

@@ -22,7 +22,13 @@ type Product = {
   image_url: string | null;
 };
 
-const CATEGORIES = ["all", "coffee", "tea", "pastry", "smoothie"];
+const CATEGORIES: { key: string; label: string }[] = [
+  { key: "all", label: "Toate" },
+  { key: "coffee", label: "Cafea" },
+  { key: "tea", label: "Ceai" },
+  { key: "pastry", label: "Patiserie" },
+  { key: "smoothie", label: "Smoothie" },
+];
 
 export default function MenuScreen() {
   const router = useRouter();
@@ -70,7 +76,7 @@ export default function MenuScreen() {
               {item.description}
             </Text>
           )}
-          <Text style={styles.cardPrice}>${Number(item.price).toFixed(2)}</Text>
+          <Text style={styles.cardPrice}>{Number(item.price).toFixed(2)} lei</Text>
         </View>
       </TouchableOpacity>
     );
@@ -78,7 +84,7 @@ export default function MenuScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Menu</Text>
+      <Text style={styles.title}>Meniu</Text>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -87,17 +93,17 @@ export default function MenuScreen() {
       >
         {CATEGORIES.map((cat) => (
           <TouchableOpacity
-            key={cat}
-            style={[styles.chip, category === cat && styles.chipActive]}
-            onPress={() => setCategory(cat)}
+            key={cat.key}
+            style={[styles.chip, category === cat.key && styles.chipActive]}
+            onPress={() => setCategory(cat.key)}
           >
             <Text
               style={[
                 styles.chipText,
-                category === cat && styles.chipTextActive,
+                category === cat.key && styles.chipTextActive,
               ]}
             >
-              {cat.charAt(0).toUpperCase() + cat.slice(1)}
+              {cat.label}
             </Text>
           </TouchableOpacity>
         ))}
@@ -119,7 +125,7 @@ export default function MenuScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
           }
           ListEmptyComponent={
-            <Text style={styles.empty}>No products found.</Text>
+            <Text style={styles.empty}>Nu s-au găsit produse.</Text>
           }
         />
       )}

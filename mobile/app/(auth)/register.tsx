@@ -12,19 +12,19 @@ export default function RegisterScreen() {
 
   async function handleRegister() {
     if (!fullName || !email || !password) {
-      Alert.alert("Error", "Please fill in all fields");
+      Alert.alert("Eroare", "Completează toate câmpurile");
       return;
     }
     if (password.length < 8) {
-      Alert.alert("Error", "Password must be at least 8 characters");
+      Alert.alert("Eroare", "Parola trebuie să aibă minim 8 caractere");
       return;
     }
     setLoading(true);
     try {
       await signUp(email, password, fullName);
     } catch (e: any) {
-      const msg = e?.response?.data?.detail || "Registration failed";
-      Alert.alert("Error", msg);
+      const msg = e?.response?.data?.detail || "Înregistrare eșuată";
+      Alert.alert("Eroare", msg);
     } finally {
       setLoading(false);
     }
@@ -32,10 +32,10 @@ export default function RegisterScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Create Account</Text>
+      <Text style={styles.title}>Creează cont</Text>
       <TextInput
         style={styles.input}
-        placeholder="Full Name"
+        placeholder="Nume complet"
         value={fullName}
         onChangeText={setFullName}
       />
@@ -49,16 +49,16 @@ export default function RegisterScreen() {
       />
       <TextInput
         style={styles.input}
-        placeholder="Password"
+        placeholder="Parolă"
         secureTextEntry
         value={password}
         onChangeText={setPassword}
       />
       <TouchableOpacity style={styles.button} onPress={handleRegister} disabled={loading}>
-        <Text style={styles.buttonText}>{loading ? "Creating account..." : "Sign Up"}</Text>
+        <Text style={styles.buttonText}>{loading ? "Se creează contul..." : "Creează cont"}</Text>
       </TouchableOpacity>
       <Link href="/(auth)/login" style={styles.link}>
-        <Text style={styles.linkText}>Already have an account? Sign In</Text>
+        <Text style={styles.linkText}>Ai deja cont? Conectează-te</Text>
       </Link>
     </View>
   );

@@ -11,15 +11,15 @@ export default function LoginScreen() {
 
   async function handleLogin() {
     if (!email || !password) {
-      Alert.alert("Error", "Please fill in all fields");
+      Alert.alert("Eroare", "Completează toate câmpurile");
       return;
     }
     setLoading(true);
     try {
       await signIn(email, password);
     } catch (e: any) {
-      const msg = e?.response?.data?.detail || "Login failed";
-      Alert.alert("Error", msg);
+      const msg = e?.response?.data?.detail || "Autentificare eșuată";
+      Alert.alert("Eroare", msg);
     } finally {
       setLoading(false);
     }
@@ -38,16 +38,16 @@ export default function LoginScreen() {
       />
       <TextInput
         style={styles.input}
-        placeholder="Password"
+        placeholder="Parolă"
         secureTextEntry
         value={password}
         onChangeText={setPassword}
       />
       <TouchableOpacity style={styles.button} onPress={handleLogin} disabled={loading}>
-        <Text style={styles.buttonText}>{loading ? "Signing in..." : "Sign In"}</Text>
+        <Text style={styles.buttonText}>{loading ? "Se conectează..." : "Conectare"}</Text>
       </TouchableOpacity>
       <Link href="/(auth)/register" style={styles.link}>
-        <Text style={styles.linkText}>Don't have an account? Sign Up</Text>
+        <Text style={styles.linkText}>Nu ai cont? Creează unul</Text>
       </Link>
     </View>
   );

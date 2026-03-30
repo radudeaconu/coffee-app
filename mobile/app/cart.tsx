@@ -39,7 +39,7 @@ export default function CartScreen() {
   async function placeOrder() {
     if (items.length === 0) return;
     if (!selectedLocation) {
-      Alert.alert("Error", "Please select a pickup location");
+      Alert.alert("Eroare", "Selectează o locație de ridicare");
       return;
     }
 
@@ -54,12 +54,12 @@ export default function CartScreen() {
       });
 
       clearCart();
-      Alert.alert("Order Placed!", "Your order has been submitted.", [
+      Alert.alert("Comandă plasată!", "Comanda ta a fost trimisă.", [
         { text: "OK", onPress: () => router.back() },
       ]);
     } catch (e: any) {
-      const msg = e?.response?.data?.detail || "Failed to place order";
-      Alert.alert("Error", msg);
+      const msg = e?.response?.data?.detail || "Nu s-a putut plasa comanda";
+      Alert.alert("Eroare", msg);
     } finally {
       setPlacing(false);
     }
@@ -68,9 +68,9 @@ export default function CartScreen() {
   if (items.length === 0) {
     return (
       <View style={styles.emptyContainer}>
-        <Text style={styles.emptyText}>Your cart is empty</Text>
+        <Text style={styles.emptyText}>Coșul tău e gol</Text>
         <TouchableOpacity onPress={() => router.back()}>
-          <Text style={styles.browseLink}>Browse Menu</Text>
+          <Text style={styles.browseLink}>Vezi meniul</Text>
         </TouchableOpacity>
       </View>
     );
@@ -89,7 +89,7 @@ export default function CartScreen() {
             <View style={styles.cardBody}>
               <Text style={styles.cardName}>{item.name}</Text>
               <Text style={styles.cardPrice}>
-                ${(item.price * item.quantity).toFixed(2)}
+                {(item.price * item.quantity).toFixed(2)} lei
               </Text>
               <View style={styles.quantityRow}>
                 <TouchableOpacity
@@ -106,7 +106,7 @@ export default function CartScreen() {
                   <Text style={styles.qtyBtnText}>+</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => removeItem(item.id)}>
-                  <Text style={styles.removeText}>Remove</Text>
+                  <Text style={styles.removeText}>Șterge</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -115,7 +115,7 @@ export default function CartScreen() {
         contentContainerStyle={styles.list}
         ListFooterComponent={
           <View style={styles.locationSection}>
-            <Text style={styles.locationTitle}>Pickup Location</Text>
+            <Text style={styles.locationTitle}>Locație de ridicare</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               {locations.map((loc) => (
                 <TouchableOpacity
@@ -152,7 +152,7 @@ export default function CartScreen() {
       <View style={styles.footer}>
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Total</Text>
-          <Text style={styles.totalAmount}>${getTotal().toFixed(2)}</Text>
+          <Text style={styles.totalAmount}>{getTotal().toFixed(2)} lei</Text>
         </View>
         <TouchableOpacity
           style={[styles.orderButton, !selectedLocation && styles.orderButtonDisabled]}
@@ -160,7 +160,7 @@ export default function CartScreen() {
           disabled={placing || !selectedLocation}
         >
           <Text style={styles.orderButtonText}>
-            {placing ? "Placing Order..." : "Place Order"}
+            {placing ? "Se plasează..." : "Plasează comanda"}
           </Text>
         </TouchableOpacity>
       </View>

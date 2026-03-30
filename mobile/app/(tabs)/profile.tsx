@@ -10,7 +10,7 @@ export default function ProfileScreen() {
       <Text style={styles.email}>{user?.email}</Text>
       <Text style={styles.role}>{user?.role}</Text>
       <TouchableOpacity style={styles.logoutButton} onPress={signOut}>
-        <Text style={styles.logoutText}>Log Out</Text>
+        <Text style={styles.logoutText}>Deconectare</Text>
       </TouchableOpacity>
     </View>
   );

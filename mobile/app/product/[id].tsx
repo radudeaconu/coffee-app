@@ -11,6 +11,7 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import api from "../../lib/api";
 import { useCart } from "../../lib/cart";
+import { useToast } from "../../lib/toast";
 
 type Product = {
   id: string;
@@ -25,6 +26,7 @@ export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { addItem } = useCart();
+  const { showToast } = useToast();
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [quantity, setQuantity] = useState(1);
@@ -54,9 +56,9 @@ export default function ProductDetailScreen() {
   if (!product) {
     return (
       <View style={styles.center}>
-        <Text style={styles.errorText}>Product not found</Text>
+        <Text style={styles.errorText}>Produsul nu a fost găsit</Text>
         <TouchableOpacity onPress={() => router.back()}>
-          <Text style={styles.backLink}>Go back</Text>
+          <Text style={styles.backLink}>Înapoi</Text>
         </TouchableOpacity>
       </View>
     );
@@ -75,7 +77,7 @@ export default function ProductDetailScreen() {
         {product.description && (
           <Text style={styles.description}>{product.description}</Text>
         )}
-        <Text style={styles.price}>${Number(product.price).toFixed(2)}</Text>
+        <Text style={styles.price}>{Number(product.price).toFixed(2)} lei</Text>
         <View style={styles.quantityRow}>
           <TouchableOpacity
             style={styles.qtyBtn}
@@ -103,11 +105,12 @@ export default function ProductDetailScreen() {
               },
               quantity
             );
+            showToast(`${product.name} adăugat în coș`);
             router.back();
           }}
         >
           <Text style={styles.addButtonText}>
-            Add to Cart — ${(Number(product.price) * quantity).toFixed(2)}
+            Adaugă în coș — {(Number(product.price) * quantity).toFixed(2)} lei
           </Text>
         </TouchableOpacity>
       </View>
