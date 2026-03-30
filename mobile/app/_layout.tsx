@@ -8,7 +8,7 @@ import { ToastProvider } from "../lib/toast";
 import { registerForPushNotifications } from "../lib/notifications";
 import Toast from "../components/toast";
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootNavigator() {
   const { user, isLoading } = useAuth();

@@ -47,3 +47,13 @@ export interface Location {
   opening_hours: Record<string, string> | null;
   created_at: string;
 }
+
+export interface StaffAvailability {
+  id: string;
+  user_id: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  week_start_date: string;
+  created_at: string;
+}

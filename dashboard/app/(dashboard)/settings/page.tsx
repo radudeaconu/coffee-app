@@ -12,11 +12,9 @@ export default function SettingsPage() {
   const [fullName, setFullName] = useState(user?.full_name ?? "");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-
   const [locations, setLocations] = useState<Location[]>([]);
   const [showLocationForm, setShowLocationForm] = useState(false);
   const [editLocation, setEditLocation] = useState<Location | undefined>();
-
   const [staffMembers, setStaffMembers] = useState<User[]>([]);
   const [showStaffForm, setShowStaffForm] = useState(false);
   const [updatingRole, setUpdatingRole] = useState<string | null>(null);
@@ -29,145 +27,71 @@ export default function SettingsPage() {
   }, [user?.role]);
 
   async function updateProfile() {
-    setSaving(true);
-    setSaved(false);
-    try {
-      await api.put("/users/me", { full_name: fullName });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 3000);
-    } catch {
-      // ignore
-    } finally {
-      setSaving(false);
-    }
+    setSaving(true); setSaved(false);
+    try { await api.put("/users/me", { full_name: fullName }); setSaved(true); setTimeout(() => setSaved(false), 3000); } catch { /* ignore */ } finally { setSaving(false); }
   }
 
   function handleLocationSave(loc: Location) {
-    setLocations((prev) => {
-      const idx = prev.findIndex((l) => l.id === loc.id);
-      if (idx >= 0) {
-        const updated = [...prev];
-        updated[idx] = loc;
-        return updated;
-      }
-      return [...prev, loc];
-    });
-    setShowLocationForm(false);
-    setEditLocation(undefined);
+    setLocations((prev) => { const idx = prev.findIndex((l) => l.id === loc.id); if (idx >= 0) { const u = [...prev]; u[idx] = loc; return u; } return [...prev, loc]; });
+    setShowLocationForm(false); setEditLocation(undefined);
   }
 
-  function handleStaffSave(newUser: User) {
-    setStaffMembers((prev) => [...prev, newUser]);
-    setShowStaffForm(false);
-  }
+  function handleStaffSave(newUser: User) { setStaffMembers((prev) => [...prev, newUser]); setShowStaffForm(false); }
 
   async function toggleRole(member: User) {
     const newRole = member.role === "staff" ? "owner" : "staff";
     setUpdatingRole(member.id);
-    try {
-      const { data } = await api.put(`/users/${member.id}/role`, { role: newRole });
-      setStaffMembers((prev) => prev.map((m) => (m.id === data.id ? data : m)));
-    } catch {
-      // ignore
-    } finally {
-      setUpdatingRole(null);
-    }
+    try { const { data } = await api.put(`/users/${member.id}/role`, { role: newRole }); setStaffMembers((prev) => prev.map((m) => m.id === data.id ? data : m)); } catch { /* ignore */ } finally { setUpdatingRole(null); }
   }
 
   return (
     <div className="max-w-2xl">
-      <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
-      <p className="mt-1 text-sm text-gray-500">Manage your profile and store settings</p>
+      <h1 className="text-2xl font-bold text-coffee-900">Setari</h1>
+      <p className="mt-1 text-sm text-coffee-400">Gestioneaza profilul si setarile</p>
 
-      {/* Profile Section */}
-      <div className="mt-8 rounded-xl border border-gray-200 bg-white p-6">
-        <h2 className="text-lg font-semibold text-gray-900">Profile</h2>
+      <div className="mt-8 rounded-2xl border border-coffee-200 bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-coffee-900">Profil</h2>
         <div className="mt-4 space-y-4">
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Email
-            </label>
-            <input
-              disabled
-              value={user?.email ?? ""}
-              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500"
-            />
+            <label className="mb-1 block text-sm font-medium text-coffee-600">Email</label>
+            <input disabled value={user?.email ?? ""} className="w-full rounded-xl border border-coffee-100 bg-coffee-50 px-3 py-2 text-sm text-coffee-400" />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Full Name
-            </label>
-            <input
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-amber-800 focus:outline-none focus:ring-1 focus:ring-amber-800"
-            />
+            <label className="mb-1 block text-sm font-medium text-coffee-600">Nume complet</label>
+            <input value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full rounded-xl border border-coffee-200 px-3 py-2 text-sm focus:border-coffee-600 focus:outline-none focus:ring-1 focus:ring-coffee-600 transition-colors" />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">
-              Role
-            </label>
-            <span className="inline-block rounded-full bg-amber-100 px-3 py-1 text-sm font-medium text-amber-800 capitalize">
-              {user?.role}
-            </span>
+            <label className="mb-1 block text-sm font-medium text-coffee-600">Rol</label>
+            <span className="inline-block rounded-full bg-coffee-100 px-3 py-1 text-sm font-medium text-coffee-700 capitalize">{user?.role}</span>
           </div>
           <div className="flex items-center gap-3">
-            <button
-              onClick={updateProfile}
-              disabled={saving}
-              className="rounded-lg bg-amber-800 px-4 py-2 text-sm font-medium text-white hover:bg-amber-900 disabled:opacity-50"
-            >
-              {saving ? "Saving..." : "Save Changes"}
+            <button onClick={updateProfile} disabled={saving} className="cursor-pointer rounded-xl bg-coffee-600 px-4 py-2 text-sm font-semibold text-white hover:bg-coffee-700 disabled:opacity-50 transition-colors">
+              {saving ? "Se salveaza..." : "Salveaza"}
             </button>
-            {saved && (
-              <span className="text-sm text-green-600">Saved!</span>
-            )}
+            {saved && <span className="text-sm text-emerald-600">Salvat!</span>}
           </div>
         </div>
       </div>
 
-      {/* Staff Section (owner only) */}
       {user?.role === "owner" && (
-        <div className="mt-8 rounded-xl border border-gray-200 bg-white p-6">
+        <div className="mt-8 rounded-2xl border border-coffee-200 bg-white p-6 shadow-sm">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-gray-900">Staff</h2>
-            <button
-              onClick={() => setShowStaffForm(true)}
-              className="rounded-lg bg-amber-800 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-900"
-            >
-              + Add Staff
-            </button>
+            <h2 className="text-lg font-semibold text-coffee-900">Echipa</h2>
+            <button onClick={() => setShowStaffForm(true)} className="cursor-pointer rounded-xl bg-coffee-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-coffee-700 transition-colors">+ Adauga</button>
           </div>
-          <div className="mt-4 divide-y divide-gray-100 rounded-lg border border-gray-200">
-            {staffMembers.length === 0 && (
-              <p className="px-4 py-6 text-center text-sm text-gray-400">
-                No staff members yet
-              </p>
-            )}
+          <div className="mt-4 divide-y divide-coffee-50 rounded-xl border border-coffee-200">
+            {staffMembers.length === 0 && <p className="px-4 py-6 text-center text-sm text-coffee-300">Niciun membru</p>}
             {staffMembers.map((member) => (
-              <div
-                key={member.id}
-                className="flex items-center justify-between px-4 py-3"
-              >
+              <div key={member.id} className="flex items-center justify-between px-4 py-3">
                 <div>
-                  <p className="text-sm font-medium text-gray-900">{member.full_name}</p>
-                  <p className="text-xs text-gray-500">{member.email}</p>
+                  <p className="text-sm font-medium text-coffee-900">{member.full_name}</p>
+                  <p className="text-xs text-coffee-400">{member.email}</p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 capitalize">
-                    {member.role}
-                  </span>
+                  <span className="inline-block rounded-full bg-coffee-100 px-2.5 py-0.5 text-xs font-semibold text-coffee-700 capitalize">{member.role}</span>
                   {member.id !== user?.id && (
-                    <button
-                      onClick={() => toggleRole(member)}
-                      disabled={updatingRole === member.id}
-                      className="text-sm text-amber-800 hover:text-amber-900 disabled:opacity-50"
-                    >
-                      {updatingRole === member.id
-                        ? "..."
-                        : member.role === "staff"
-                          ? "Make Owner"
-                          : "Make Staff"}
+                    <button onClick={() => toggleRole(member)} disabled={updatingRole === member.id} className="cursor-pointer text-sm text-coffee-500 hover:text-coffee-700 disabled:opacity-50 transition-colors">
+                      {updatingRole === member.id ? "..." : member.role === "staff" ? "Fa Owner" : "Fa Staff"}
                     </button>
                   )}
                 </div>
@@ -177,68 +101,29 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {/* Locations Section (owner only) */}
       {user?.role === "owner" && (
-        <div className="mt-8 rounded-xl border border-gray-200 bg-white p-6">
+        <div className="mt-8 rounded-2xl border border-coffee-200 bg-white p-6 shadow-sm">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-gray-900">Locations</h2>
-            <button
-              onClick={() => {
-                setEditLocation(undefined);
-                setShowLocationForm(true);
-              }}
-              className="rounded-lg bg-amber-800 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-900"
-            >
-              + Add Location
-            </button>
+            <h2 className="text-lg font-semibold text-coffee-900">Locatii</h2>
+            <button onClick={() => { setEditLocation(undefined); setShowLocationForm(true); }} className="cursor-pointer rounded-xl bg-coffee-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-coffee-700 transition-colors">+ Adauga</button>
           </div>
-          <div className="mt-4 divide-y divide-gray-100 rounded-lg border border-gray-200">
-            {locations.length === 0 && (
-              <p className="px-4 py-6 text-center text-sm text-gray-400">
-                No locations yet
-              </p>
-            )}
+          <div className="mt-4 divide-y divide-coffee-50 rounded-xl border border-coffee-200">
+            {locations.length === 0 && <p className="px-4 py-6 text-center text-sm text-coffee-300">Nicio locatie</p>}
             {locations.map((loc) => (
-              <div
-                key={loc.id}
-                className="flex items-center justify-between px-4 py-3"
-              >
+              <div key={loc.id} className="flex items-center justify-between px-4 py-3">
                 <div>
-                  <p className="text-sm font-medium text-gray-900">{loc.name}</p>
-                  <p className="text-xs text-gray-500">{loc.address}</p>
+                  <p className="text-sm font-medium text-coffee-900">{loc.name}</p>
+                  <p className="text-xs text-coffee-400">{loc.address}</p>
                 </div>
-                <button
-                  onClick={() => {
-                    setEditLocation(loc);
-                    setShowLocationForm(true);
-                  }}
-                  className="text-sm text-amber-800 hover:text-amber-900"
-                >
-                  Edit
-                </button>
+                <button onClick={() => { setEditLocation(loc); setShowLocationForm(true); }} className="cursor-pointer text-sm text-coffee-500 hover:text-coffee-700 transition-colors">Editeaza</button>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      {showStaffForm && (
-        <StaffFormModal
-          onSave={handleStaffSave}
-          onClose={() => setShowStaffForm(false)}
-        />
-      )}
-
-      {showLocationForm && (
-        <LocationFormModal
-          location={editLocation}
-          onSave={handleLocationSave}
-          onClose={() => {
-            setShowLocationForm(false);
-            setEditLocation(undefined);
-          }}
-        />
-      )}
+      {showStaffForm && <StaffFormModal onSave={handleStaffSave} onClose={() => setShowStaffForm(false)} />}
+      {showLocationForm && <LocationFormModal location={editLocation} onSave={handleLocationSave} onClose={() => { setShowLocationForm(false); setEditLocation(undefined); }} />}
     </div>
   );
 }

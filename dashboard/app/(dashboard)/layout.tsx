@@ -14,7 +14,7 @@ export default function DashboardLayout({
       <AuthGuard>
         <div className="flex h-screen">
           <Sidebar />
-          <main className="flex-1 overflow-auto p-8">{children}</main>
+          <main className="flex-1 overflow-auto bg-coffee-50 p-8">{children}</main>
         </div>
       </AuthGuard>
     </AuthProvider>

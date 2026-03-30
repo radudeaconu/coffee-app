@@ -1,19 +1,16 @@
-const statusColors: Record<string, string> = {
-  pending: "bg-yellow-100 text-yellow-800",
-  preparing: "bg-blue-100 text-blue-800",
-  ready: "bg-green-100 text-green-800",
-  completed: "bg-gray-100 text-gray-600",
-  cancelled: "bg-red-100 text-red-800",
+const statusConfig: Record<string, { label: string; classes: string }> = {
+  pending: { label: "In asteptare", classes: "bg-amber-100 text-amber-800" },
+  preparing: { label: "In preparare", classes: "bg-sky-100 text-sky-800" },
+  ready: { label: "Gata", classes: "bg-emerald-100 text-emerald-800" },
+  completed: { label: "Finalizata", classes: "bg-gray-100 text-gray-600" },
+  cancelled: { label: "Anulata", classes: "bg-red-100 text-red-800" },
 };
 
 export default function OrderStatusBadge({ status }: { status: string }) {
+  const config = statusConfig[status] || { label: status, classes: "bg-gray-100 text-gray-600" };
   return (
-    <span
-      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-        statusColors[status] || "bg-gray-100 text-gray-600"
-      }`}
-    >
-      {status.charAt(0).toUpperCase() + status.slice(1)}
+    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${config.classes}`}>
+      {config.label}
     </span>
   );
 }

@@ -1,1 +1,22 @@
 @import "tailwindcss";
+
+@theme {
+  --color-coffee-50: #faf6f3;
+  --color-coffee-100: #f0e8e0;
+  --color-coffee-200: #e0cfc1;
+  --color-coffee-300: #c7a98e;
+  --color-coffee-400: #a8825e;
+  --color-coffee-500: #8b6843;
+  --color-coffee-600: #6F4E37;
+  --color-coffee-700: #5a3f2d;
+  --color-coffee-800: #462f22;
+  --color-coffee-900: #311f17;
+
+  --color-cream: #FFF8F0;
+
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background-color: var(--color-coffee-50);
+}
