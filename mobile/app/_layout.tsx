@@ -5,6 +5,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { CartProvider } from "../lib/cart";
 import { ToastProvider } from "../lib/toast";
+import { registerForPushNotifications } from "../lib/notifications";
 import Toast from "../components/toast";
 
 SplashScreen.preventAutoHideAsync();
@@ -29,6 +30,10 @@ function RootNavigator() {
       router.replace("/(auth)/login");
     } else if (user && inAuth) {
       router.replace("/(tabs)/home");
+    }
+
+    if (user) {
+      registerForPushNotifications().catch(() => {});
     }
   }, [user, isLoading, segments]);
 

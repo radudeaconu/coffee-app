@@ -53,6 +53,10 @@ export default function OrderConfirmationScreen() {
         </View>
       </View>
 
+      <Text style={styles.notifHint}>
+        Vei primi o notificare când comanda e gata de ridicare.
+      </Text>
+
       <TouchableOpacity
         style={styles.button}
         onPress={() => router.replace("/(tabs)/home")}
@@ -101,6 +105,12 @@ const styles = StyleSheet.create({
   detail: { fontSize: 13, color: "#999", marginTop: 2 },
   totalValue: { fontSize: 18, fontWeight: "700", color: "#6F4E37" },
   divider: { height: 1, backgroundColor: "#e8e0d8" },
+  notifHint: {
+    fontSize: 14,
+    color: "#999",
+    textAlign: "center",
+    marginBottom: 24,
+  },
   button: {
     backgroundColor: "#6F4E37",
     borderRadius: 12,

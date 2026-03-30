@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useCart } from "../lib/cart";
+import { sendLocalNotification } from "../lib/notifications";
 import api from "../lib/api";
 
 type Location = {
@@ -82,6 +83,11 @@ export default function CheckoutScreen() {
       });
 
       const loc = locations.find((l) => l.id === selectedLocation);
+      const shortId = data.id.slice(-6).toUpperCase();
+      sendLocalNotification(
+        "Comandă plasată!",
+        `Comanda #${shortId} a fost trimisă. Ridicare: ${dayOffset === 0 ? "azi" : "mâine"} la ${selectedTime}.`
+      ).catch(() => {});
       clearCart();
       router.replace({
         pathname: "/order-confirmation",

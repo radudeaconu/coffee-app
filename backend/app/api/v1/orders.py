@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import CurrentUser, DbSession
 from app.schemas.order import OrderCreate, OrderResponse, OrderStatusUpdate
+from app.services.notification_service import NotificationService
 from app.services.order_service import OrderService
 
 router = APIRouter()
@@ -50,4 +51,10 @@ async def update_order_status(
     order = await OrderService.update_status(db, order_id, data.status)
     if not order:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+
+    if data.status == "ready":
+        await NotificationService.notify_user(
+            db, order.user_id, "Comanda e gata!", "Comanda ta este pregătită pentru ridicare."
+        )
+
     return order

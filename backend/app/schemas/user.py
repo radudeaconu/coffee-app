@@ -28,6 +28,7 @@ class UserResponse(BaseModel):
 
 class UserUpdate(BaseModel):
     full_name: str | None = None
+    push_token: str | None = None
 
 
 class StaffCreate(BaseModel):
