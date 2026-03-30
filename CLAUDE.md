@@ -92,6 +92,35 @@ The Expo (SDK 54) mobile app lives in `mobile/` using expo-router v6 file-based 
 - **`lib/api.ts`** — Axios instance with base URL from `EXPO_PUBLIC_API_URL` env var. Auto-attaches Bearer token from SecureStore.
 - **`.env`** — Set `EXPO_PUBLIC_API_URL` to backend URL (e.g., `https://radu194.go.ro/api/v1`).
 
+### Ecrane principale
+
+- **Splash Screen** → **Autentificare** (login / cont nou) → **Home**
+- **Home** — meniu cu categorii filtrabile, secțiune "Populare azi", search
+- **Coș** — gestionare produse, cantități, total
+- **Checkout** — selectare oră pick-up din grile 15 minute (08:00–18:00)
+- **Confirmare comandă** — număr comandă, locație, ora ridicare
+- **Profil** — istoric comenzi, puncte loyalty, deconectare
+
+### Workflow client (pas cu pas)
+
+1. Deschide app → Splash 1.8s → Autentificare
+2. Răsfoiește meniu → Filtrează categorie → Adaugă în coș (toast confirmare)
+3. Merge la coș → Modifică cantități → Apasă "Alege ora de ridicare"
+4. Selectează interval orar → Plasează comanda
+5. Primește push notification cu numărul comenzii
+6. Vine la locație la ora aleasă → Arată codul → Ridică comanda
+7. Sistemul marchează "Ridicat" → Se adaugă puncte loyalty → Review opțional
+
+### Statusuri comandă
+
+`Nouă` → `În preparare` → `Gata de ridicare` → `Ridicată` (sau `Anulată`)
+
+### Notificări push (3 momente)
+
+- La plasarea comenzii: confirmare + număr comandă
+- Când barista marchează "Gata": "Comanda ta e pregătită!"
+- Reminder cu 10 min înainte de ora aleasă
+
 ## Dashboard Structure
 
 The Next.js 14 staff dashboard lives in `dashboard/` using the App Router with Tailwind CSS v4:
@@ -155,3 +184,72 @@ For local development, create `dashboard/.env.local` with `NEXT_PUBLIC_API_URL=h
 | GET | `/api/v1/analytics/revenue` | Staff | Revenue totals (`?start_date=`, `?end_date=`) |
 | GET | `/api/v1/analytics/popular-items` | Staff | Top products by order volume |
 | GET | `/api/v1/analytics/order-volume` | Staff | Order counts + active orders |
+
+## Arhitectura Agenților AI
+
+Agenții sunt organizați în două categorii și două layere de execuție.
+
+### Categoria A — Fidelizare clienți (3 agenți)
+
+**Agent 1: Profil Client**
+- Rol: Construiește profil dinamic per client
+- Input: Istoric comenzi, ore preferate, frecvență, răspuns la oferte anterioare, meteo în momentul comenzii
+- Output: Segment comportamental (ex: "Latte devotee, dimineți, luni–joi"), sensibilitate preț, scor risc churn
+- Rulează: după fiecare comandă plasată (async)
+
+**Agent 2: Oferte Dinamice**
+- Rol: Generează și trimite oferte personalizate
+- Input: Profil din Agent 1 + stoc curent + ora și ziua curentă
+- Output: Push notification sau in-app banner personalizat
+- Exemplu: "Bună dimineața, Alex! Cappuccino-ul tău preferat e -20% până la 9:00."
+- Rulează: dimineața (07:45) și în funcție de comportament real-time
+
+**Agent 3: Anti-Churn**
+- Rol: Detectează și reactivează clienți inactivi
+- Trigger: >7 zile fără comandă (ajustat la frecvența istorică normală)
+- Input: Zile de la ultima comandă, frecvența normală, CLV (Customer Lifetime Value)
+- Output: Mesaj personalizat de reactivare + ofertă
+- Exemplu: "Ne-e dor de tine! Revino cu un Cold Brew gratuit — doar azi."
+
+### Categoria B — Eficiență operațională (3 agenți)
+
+**Agent 4: Inventar Predictiv**
+- Rol: Prezice consumul și comandă automat stocuri
+- Input: Comenzi ultimele 30 zile, sezonalitate, evenimente locale, prognoză meteo
+- Output: Comandă automată furnizori + alerte stoc critic
+- Exemplu: "Comandă automată: lapte ovăz +15kg, boabe espresso +3kg"
+- Rulează: zilnic la 22:00
+
+**Agent 5: Planificare Ture**
+- Rol: Optimizează programul bariștilor pe baza volumului previzionat
+- Input: Heatmap comenzi per oră/zi, disponibilitate angajați, output Agent 4
+- Output: Program săptămânal optimizat per locație
+- Exemplu: "Luni 8–10: 2 bariști · 10–14: 1 barista · Vineri 17–19: 3 bariști"
+- Rulează: joi seara pentru săptămâna următoare
+
+**Agent 6: Prețuri Dinamice**
+- Rol: Ajustează prețuri/oferte real-time pentru a maximiza vânzările
+- Input: Comenzi active ultimele 30 min, stoc disponibil, elasticitate preț per segment
+- Output: Activare/dezactivare automată "Happy Hour" și promoții contextuale
+- Exemplu: 14:00–16:00 volum mic → Happy Hour -15% automat → +34% comenzi
+- Rulează: continuu, evaluare la fiecare 15 minute
+
+### Orchestrare agenți (flux date)
+
+```
+Date brute (comenzi, stoc, meteo)
+       ↓
+Layer 1 — Profil & Date:
+  Agent 1 (Profil Client) → Agent 3 (Anti-Churn)
+  Agent 4 (Inventar)      → Agent 5 (Ture)
+       ↓
+Layer 2 — Acțiune:
+  Agent 2 (Oferte Dinamice)
+  Agent 6 (Prețuri Dinamice)
+       ↓
+Outputs:
+  Push notifications personalizate
+  In-app bannere oferte
+  Program bariști
+  Comenzi automate stoc
+```

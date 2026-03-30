@@ -66,6 +66,30 @@ function RootNavigator() {
           name="order-confirmation"
           options={{ headerShown: false }}
         />
+        <Stack.Screen
+          name="agents/profile"
+          options={{ title: "Profil Client", headerTintColor: "#6F4E37" }}
+        />
+        <Stack.Screen
+          name="agents/offers"
+          options={{ title: "Oferte Dinamice", headerTintColor: "#6F4E37" }}
+        />
+        <Stack.Screen
+          name="agents/reactivation"
+          options={{ title: "Anti-Churn", headerTintColor: "#6F4E37" }}
+        />
+        <Stack.Screen
+          name="agents/inventory"
+          options={{ title: "Inventar Predictiv", headerTintColor: "#6F4E37" }}
+        />
+        <Stack.Screen
+          name="agents/shifts"
+          options={{ title: "Planificare Ture", headerTintColor: "#6F4E37" }}
+        />
+        <Stack.Screen
+          name="agents/pricing"
+          options={{ title: "Prețuri Dinamice", headerTintColor: "#6F4E37" }}
+        />
       </Stack>
       <Toast />
     </>
