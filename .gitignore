@@ -39,6 +39,7 @@ Thumbs.db
 .coverage
 htmlcov/
 .pytest_cache/
+test.db
 
 # Alembic
 alembic/versions/*.pyc
