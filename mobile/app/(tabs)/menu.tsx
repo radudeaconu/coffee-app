@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -14,6 +14,7 @@ import {
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import api from "../../lib/api";
+import { useTheme, ThemeColors, spacing, radii, cardShadow } from "../../lib/theme";
 
 type Product = {
   id: string;
@@ -34,6 +35,8 @@ const CATEGORIES: { key: string; label: string }[] = [
 
 export default function MenuScreen() {
   const router = useRouter();
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [products, setProducts] = useState<Product[]>([]);
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
@@ -46,7 +49,7 @@ export default function MenuScreen() {
       const { data } = await api.get("/menu/", { params });
       setProducts(data);
     } catch {
-      // silently fail, products stay empty
+      // silently fail
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -93,17 +96,17 @@ export default function MenuScreen() {
     <View style={styles.container}>
       <Text style={styles.title}>Meniu</Text>
       <View style={styles.searchContainer}>
-        <Ionicons name="search-outline" size={20} color="#999" style={styles.searchIcon} />
+        <Ionicons name="search-outline" size={20} color={colors.textMuted} style={styles.searchIcon} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Caută..."
-          placeholderTextColor="#999"
+          placeholder="Cauta..."
+          placeholderTextColor={colors.textMuted}
           value={search}
           onChangeText={setSearch}
         />
         {search.length > 0 && (
           <TouchableOpacity onPress={() => setSearch("")}>
-            <Ionicons name="close-circle" size={20} color="#999" />
+            <Ionicons name="close-circle" size={20} color={colors.textMuted} />
           </TouchableOpacity>
         )}
       </View>
@@ -134,7 +137,7 @@ export default function MenuScreen() {
       {loading ? (
         <ActivityIndicator
           size="large"
-          color="#6F4E37"
+          color={colors.primary}
           style={{ marginTop: 40 }}
         />
       ) : (
@@ -144,10 +147,14 @@ export default function MenuScreen() {
           renderItem={renderProduct}
           contentContainerStyle={styles.list}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary}
+            />
           }
           ListEmptyComponent={
-            <Text style={styles.empty}>Nu s-au găsit produse.</Text>
+            <Text style={styles.empty}>Nu s-au gasit produse.</Text>
           }
         />
       )}
@@ -155,53 +162,52 @@ export default function MenuScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#fff", paddingTop: 60 },
-  title: {
-    fontSize: 28,
-    fontWeight: "bold",
-    paddingHorizontal: 24,
-    marginBottom: 12,
-  },
-  searchContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#f5f5f5",
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    marginHorizontal: 24,
-    marginBottom: 12,
-  },
-  searchIcon: { marginRight: 8 },
-  searchInput: { flex: 1, paddingVertical: 10, fontSize: 15, color: "#333" },
-  chipRow: { maxHeight: 44, marginBottom: 8 },
-  chipRowContent: { paddingHorizontal: 20, gap: 8 },
-  chip: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: "#f0f0f0",
-  },
-  chipActive: { backgroundColor: "#6F4E37" },
-  chipText: { fontSize: 14, color: "#333" },
-  chipTextActive: { color: "#fff", fontWeight: "600" },
-  list: { padding: 16 },
-  card: {
-    flexDirection: "row",
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    marginBottom: 12,
-    overflow: "hidden",
-    elevation: 2,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-  },
-  cardImage: { width: 100, height: 100 },
-  cardBody: { flex: 1, padding: 12, justifyContent: "center" },
-  cardName: { fontSize: 16, fontWeight: "600", marginBottom: 4 },
-  cardDesc: { fontSize: 13, color: "#666", marginBottom: 6 },
-  cardPrice: { fontSize: 16, fontWeight: "700", color: "#6F4E37" },
-  empty: { textAlign: "center", color: "#999", marginTop: 40, fontSize: 14 },
-});
+function createStyles(colors: ThemeColors, isDark: boolean) {
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.background, paddingTop: 60 },
+    title: {
+      fontSize: 28,
+      fontWeight: "bold",
+      color: colors.text,
+      paddingHorizontal: spacing.lg,
+      marginBottom: 12,
+    },
+    searchContainer: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: colors.inputBackground,
+      borderRadius: radii.md,
+      paddingHorizontal: 12,
+      marginHorizontal: spacing.lg,
+      marginBottom: 12,
+    },
+    searchIcon: { marginRight: spacing.sm },
+    searchInput: { flex: 1, paddingVertical: 10, fontSize: 15, color: colors.text },
+    chipRow: { maxHeight: 44, marginBottom: spacing.sm },
+    chipRowContent: { paddingHorizontal: 20, gap: spacing.sm },
+    chip: {
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      borderRadius: radii.xl,
+      backgroundColor: colors.chipBackground,
+    },
+    chipActive: { backgroundColor: colors.chipActiveBackground },
+    chipText: { fontSize: 14, color: colors.text },
+    chipTextActive: { color: colors.chipActiveText, fontWeight: "600" },
+    list: { padding: spacing.md },
+    card: {
+      flexDirection: "row",
+      backgroundColor: colors.cardBackground,
+      borderRadius: radii.lg,
+      marginBottom: 12,
+      overflow: "hidden",
+      ...cardShadow(isDark),
+    },
+    cardImage: { width: 100, height: 100, backgroundColor: colors.surfaceAlt },
+    cardBody: { flex: 1, padding: 12, justifyContent: "center" },
+    cardName: { fontSize: 16, fontWeight: "600", color: colors.text, marginBottom: 4 },
+    cardDesc: { fontSize: 13, color: colors.textSecondary, marginBottom: 6 },
+    cardPrice: { fontSize: 16, fontWeight: "700", color: colors.primary },
+    empty: { textAlign: "center", color: colors.textMuted, marginTop: 40, fontSize: 14 },
+  });
+}

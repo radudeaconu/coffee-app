@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, useMemo } from "react";
 import {
   View,
   Text,
@@ -8,7 +8,9 @@ import {
   RefreshControl,
 } from "react-native";
 import { useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import api from "../../lib/api";
+import { useTheme, ThemeColors, spacing, radii, cardShadow } from "../../lib/theme";
 
 type OrderItem = {
   product_name: string | null;
@@ -25,11 +27,11 @@ type Order = {
 };
 
 const STATUS_LABELS: Record<string, string> = {
-  pending: "Nouă",
-  preparing: "În preparare",
+  pending: "Noua",
+  preparing: "In preparare",
   ready: "Gata de ridicare",
-  completed: "Ridicată",
-  cancelled: "Anulată",
+  completed: "Ridicata",
+  cancelled: "Anulata",
 };
 
 const STATUS_COLORS: Record<string, string> = {
@@ -41,6 +43,8 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 export default function OrdersScreen() {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -77,7 +81,7 @@ export default function OrdersScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#6F4E37" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
@@ -86,6 +90,7 @@ export default function OrdersScreen() {
     <FlatList
       data={orders}
       keyExtractor={(item) => item.id}
+      style={{ backgroundColor: colors.background }}
       contentContainerStyle={styles.list}
       refreshControl={
         <RefreshControl
@@ -94,11 +99,13 @@ export default function OrdersScreen() {
             setRefreshing(true);
             fetchOrders();
           }}
+          tintColor={colors.primary}
         />
       }
       ListEmptyComponent={
         <View style={styles.center}>
-          <Text style={styles.emptyText}>Nu ai comenzi încă</Text>
+          <Ionicons name="receipt-outline" size={48} color={colors.textMuted} />
+          <Text style={styles.emptyText}>Nu ai comenzi inca</Text>
         </View>
       }
       renderItem={({ item }) => (
@@ -108,7 +115,7 @@ export default function OrdersScreen() {
             <View
               style={[
                 styles.statusBadge,
-                { backgroundColor: STATUS_COLORS[item.status] || "#999" },
+                { backgroundColor: STATUS_COLORS[item.status] || colors.textMuted },
               ]}
             >
               <Text style={styles.statusText}>
@@ -118,7 +125,7 @@ export default function OrdersScreen() {
           </View>
           {item.items.map((oi, idx) => (
             <Text key={idx} style={styles.itemLine}>
-              {oi.quantity}× {oi.product_name || "Produs"} —{" "}
+              {oi.quantity}x {oi.product_name || "Produs"} —{" "}
               {(Number(oi.unit_price) * oi.quantity).toFixed(2)} lei
             </Text>
           ))}
@@ -131,30 +138,35 @@ export default function OrdersScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24 },
-  list: { padding: 16, paddingBottom: 32 },
-  emptyText: { fontSize: 16, color: "#999" },
-  card: {
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 12,
-    elevation: 2,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-  },
-  cardHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  date: { fontSize: 13, color: "#666" },
-  statusBadge: { borderRadius: 12, paddingHorizontal: 10, paddingVertical: 3 },
-  statusText: { color: "#fff", fontSize: 12, fontWeight: "600" },
-  itemLine: { fontSize: 14, color: "#333", marginBottom: 2 },
-  total: { fontSize: 16, fontWeight: "700", color: "#6F4E37", marginTop: 8 },
-});
+function createStyles(colors: ThemeColors, isDark: boolean) {
+  return StyleSheet.create({
+    center: {
+      flex: 1,
+      justifyContent: "center",
+      alignItems: "center",
+      padding: spacing.lg,
+      backgroundColor: colors.background,
+      gap: spacing.md,
+    },
+    list: { padding: spacing.md, paddingBottom: 32 },
+    emptyText: { fontSize: 16, color: colors.textMuted },
+    card: {
+      backgroundColor: colors.cardBackground,
+      borderRadius: radii.lg,
+      padding: spacing.md,
+      marginBottom: 12,
+      ...cardShadow(isDark),
+    },
+    cardHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 10,
+    },
+    date: { fontSize: 13, color: colors.textSecondary },
+    statusBadge: { borderRadius: radii.md, paddingHorizontal: 10, paddingVertical: 3 },
+    statusText: { color: "#fff", fontSize: 12, fontWeight: "600" },
+    itemLine: { fontSize: 14, color: colors.text, marginBottom: 2 },
+    total: { fontSize: 16, fontWeight: "700", color: colors.primary, marginTop: spacing.sm },
+  });
+}

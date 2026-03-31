@@ -1,14 +1,17 @@
 import { useEffect } from "react";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
+import { StatusBar } from "expo-status-bar";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { CartProvider } from "../lib/cart";
 import { ToastProvider } from "../lib/toast";
+import { ThemeProvider, useTheme } from "../lib/theme";
 import { registerForPushNotifications } from "../lib/notifications";
 import Toast from "../components/toast";
 
 function RootNavigator() {
   const { user, isLoading } = useAuth();
+  const { colors, isDark } = useTheme();
   const segments = useSegments();
   const router = useRouter();
 
@@ -30,7 +33,7 @@ function RootNavigator() {
 
   if (isLoading) {
     return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#6F4E37" }}>
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: colors.primary }}>
         <ActivityIndicator size="large" color="#fff" />
       </View>
     );
@@ -38,49 +41,27 @@ function RootNavigator() {
 
   return (
     <>
-      <Stack>
+      <StatusBar style={isDark ? "light" : "dark"} />
+      <Stack
+        screenOptions={{
+          headerTintColor: colors.primary,
+          headerStyle: { backgroundColor: colors.surface },
+          headerTitleStyle: { color: colors.text },
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      >
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen
-          name="product/[id]"
-          options={{ title: "Produs", headerTintColor: "#6F4E37" }}
-        />
-        <Stack.Screen
-          name="cart"
-          options={{ title: "Coș", headerTintColor: "#6F4E37" }}
-        />
-        <Stack.Screen
-          name="checkout"
-          options={{ title: "Checkout", headerTintColor: "#6F4E37" }}
-        />
-        <Stack.Screen
-          name="order-confirmation"
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="agents/profile"
-          options={{ title: "Profil Client", headerTintColor: "#6F4E37" }}
-        />
-        <Stack.Screen
-          name="agents/offers"
-          options={{ title: "Oferte Dinamice", headerTintColor: "#6F4E37" }}
-        />
-        <Stack.Screen
-          name="agents/reactivation"
-          options={{ title: "Anti-Churn", headerTintColor: "#6F4E37" }}
-        />
-        <Stack.Screen
-          name="agents/inventory"
-          options={{ title: "Inventar Predictiv", headerTintColor: "#6F4E37" }}
-        />
-        <Stack.Screen
-          name="agents/shifts"
-          options={{ title: "Planificare Ture", headerTintColor: "#6F4E37" }}
-        />
-        <Stack.Screen
-          name="agents/pricing"
-          options={{ title: "Prețuri Dinamice", headerTintColor: "#6F4E37" }}
-        />
+        <Stack.Screen name="product/[id]" options={{ title: "Produs" }} />
+        <Stack.Screen name="cart" options={{ title: "Cos" }} />
+        <Stack.Screen name="checkout" options={{ title: "Checkout" }} />
+        <Stack.Screen name="order-confirmation" options={{ headerShown: false }} />
+        <Stack.Screen name="agents/profile" options={{ title: "Profil Client" }} />
+        <Stack.Screen name="agents/offers" options={{ title: "Oferte Dinamice" }} />
+        <Stack.Screen name="agents/reactivation" options={{ title: "Anti-Churn" }} />
+        <Stack.Screen name="agents/inventory" options={{ title: "Inventar Predictiv" }} />
+        <Stack.Screen name="agents/shifts" options={{ title: "Planificare Ture" }} />
+        <Stack.Screen name="agents/pricing" options={{ title: "Preturi Dinamice" }} />
       </Stack>
       <Toast />
     </>
@@ -92,7 +73,9 @@ export default function RootLayout() {
     <AuthProvider>
       <CartProvider>
         <ToastProvider>
-          <RootNavigator />
+          <ThemeProvider>
+            <RootNavigator />
+          </ThemeProvider>
         </ToastProvider>
       </CartProvider>
     </AuthProvider>

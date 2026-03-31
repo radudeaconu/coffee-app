@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   View,
   Text,
@@ -7,16 +8,21 @@ import {
   Image,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useCart } from "../lib/cart";
+import { useTheme, ThemeColors, spacing, radii, cardShadow } from "../lib/theme";
 
 export default function CartScreen() {
   const router = useRouter();
   const { items, updateQuantity, removeItem, getTotal } = useCart();
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   if (items.length === 0) {
     return (
       <View style={styles.emptyContainer}>
-        <Text style={styles.emptyText}>Coșul tău e gol</Text>
+        <Ionicons name="cart-outline" size={56} color={colors.textMuted} />
+        <Text style={styles.emptyText}>Cosul tau e gol</Text>
         <TouchableOpacity onPress={() => router.back()}>
           <Text style={styles.browseLink}>Vezi meniul</Text>
         </TouchableOpacity>
@@ -44,17 +50,17 @@ export default function CartScreen() {
                   style={styles.qtyBtn}
                   onPress={() => updateQuantity(item.id, item.quantity - 1)}
                 >
-                  <Text style={styles.qtyBtnText}>-</Text>
+                  <Ionicons name="remove" size={16} color={colors.text} />
                 </TouchableOpacity>
                 <Text style={styles.qtyText}>{item.quantity}</Text>
                 <TouchableOpacity
                   style={styles.qtyBtn}
                   onPress={() => updateQuantity(item.id, item.quantity + 1)}
                 >
-                  <Text style={styles.qtyBtnText}>+</Text>
+                  <Ionicons name="add" size={16} color={colors.text} />
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => removeItem(item.id)}>
-                  <Text style={styles.removeText}>Șterge</Text>
+                  <Text style={styles.removeText}>Sterge</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -78,57 +84,61 @@ export default function CartScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#fff" },
-  emptyContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
-  emptyText: { fontSize: 18, color: "#999", marginBottom: 12 },
-  browseLink: { fontSize: 16, color: "#6F4E37", fontWeight: "600" },
-  list: { padding: 16 },
-  card: {
-    flexDirection: "row",
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    marginBottom: 12,
-    overflow: "hidden",
-    elevation: 2,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-  },
-  cardImage: { width: 80, height: 80 },
-  cardBody: { flex: 1, padding: 12 },
-  cardName: { fontSize: 16, fontWeight: "600", marginBottom: 2 },
-  cardPrice: { fontSize: 15, fontWeight: "700", color: "#6F4E37", marginBottom: 8 },
-  quantityRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  qtyBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "#f0f0f0",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  qtyBtnText: { fontSize: 18, fontWeight: "600", color: "#333" },
-  qtyText: { fontSize: 16, fontWeight: "600", minWidth: 20, textAlign: "center" },
-  removeText: { color: "#dc3545", fontSize: 13, marginLeft: 8 },
-  footer: {
-    padding: 20,
-    borderTopWidth: 1,
-    borderTopColor: "#eee",
-  },
-  totalRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 16,
-  },
-  totalLabel: { fontSize: 18, fontWeight: "600" },
-  totalAmount: { fontSize: 22, fontWeight: "700", color: "#6F4E37" },
-  orderButton: {
-    backgroundColor: "#6F4E37",
-    borderRadius: 12,
-    padding: 16,
-    alignItems: "center",
-  },
-  orderButtonText: { color: "#fff", fontSize: 18, fontWeight: "600" },
-});
+function createStyles(colors: ThemeColors, isDark: boolean) {
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.background },
+    emptyContainer: {
+      flex: 1,
+      justifyContent: "center",
+      alignItems: "center",
+      backgroundColor: colors.background,
+      gap: spacing.md,
+    },
+    emptyText: { fontSize: 18, color: colors.textMuted },
+    browseLink: { fontSize: 16, color: colors.primary, fontWeight: "600" },
+    list: { padding: spacing.md },
+    card: {
+      flexDirection: "row",
+      backgroundColor: colors.cardBackground,
+      borderRadius: radii.lg,
+      marginBottom: 12,
+      overflow: "hidden",
+      ...cardShadow(isDark),
+    },
+    cardImage: { width: 80, height: 80, backgroundColor: colors.surfaceAlt },
+    cardBody: { flex: 1, padding: 12 },
+    cardName: { fontSize: 16, fontWeight: "600", color: colors.text, marginBottom: 2 },
+    cardPrice: { fontSize: 15, fontWeight: "700", color: colors.primary, marginBottom: spacing.sm },
+    quantityRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+    qtyBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      backgroundColor: colors.chipBackground,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    qtyText: { fontSize: 16, fontWeight: "600", color: colors.text, minWidth: 20, textAlign: "center" },
+    removeText: { color: colors.error, fontSize: 13, marginLeft: spacing.sm, fontWeight: "500" },
+    footer: {
+      padding: 20,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    totalRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginBottom: spacing.md,
+    },
+    totalLabel: { fontSize: 18, fontWeight: "600", color: colors.text },
+    totalAmount: { fontSize: 22, fontWeight: "700", color: colors.primary },
+    orderButton: {
+      backgroundColor: colors.primary,
+      borderRadius: radii.md,
+      padding: 16,
+      alignItems: "center",
+    },
+    orderButtonText: { color: colors.buttonText, fontSize: 18, fontWeight: "600" },
+  });
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import { useRouter } from "expo-router";
 import { useCart } from "../lib/cart";
 import { sendLocalNotification } from "../lib/notifications";
 import api from "../lib/api";
+import { useTheme, ThemeColors, spacing, radii } from "../lib/theme";
 
 type Location = {
   id: string;
@@ -33,9 +34,11 @@ const TIME_SLOTS = generateTimeSlots();
 export default function CheckoutScreen() {
   const router = useRouter();
   const { items, clearCart, getTotal } = useCart();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
-  const [dayOffset, setDayOffset] = useState(0); // 0 = azi, 1 = mâine
+  const [dayOffset, setDayOffset] = useState(0);
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
 
@@ -55,7 +58,7 @@ export default function CheckoutScreen() {
   function isSlotDisabled(slot: string) {
     if (dayOffset > 0) return false;
     const [h, m] = slot.split(":").map(Number);
-    return h * 60 + m <= currentMinutes + 15; // at least 15 min from now
+    return h * 60 + m <= currentMinutes + 15;
   }
 
   function getPickupDate() {
@@ -85,8 +88,8 @@ export default function CheckoutScreen() {
       const loc = locations.find((l) => l.id === selectedLocation);
       const shortId = data.id.slice(-6).toUpperCase();
       sendLocalNotification(
-        "Comandă plasată!",
-        `Comanda #${shortId} a fost trimisă. Ridicare: ${dayOffset === 0 ? "azi" : "mâine"} la ${selectedTime}.`
+        "Comanda plasata!",
+        `Comanda #${shortId} a fost trimisa. Ridicare: ${dayOffset === 0 ? "azi" : "maine"} la ${selectedTime}.`
       ).catch(() => {});
       clearCart();
       router.replace({
@@ -96,7 +99,7 @@ export default function CheckoutScreen() {
           locationName: loc?.name || "",
           locationAddress: loc?.address || "",
           pickupTime: selectedTime,
-          pickupDay: dayOffset === 0 ? "Azi" : "Mâine",
+          pickupDay: dayOffset === 0 ? "Azi" : "Maine",
           total: data.total_amount,
         },
       });
@@ -113,9 +116,9 @@ export default function CheckoutScreen() {
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.title}>Finalizare comandă</Text>
+        <Text style={styles.title}>Finalizare comanda</Text>
 
-        <Text style={styles.sectionTitle}>Locație de ridicare</Text>
+        <Text style={styles.sectionTitle}>Locatie de ridicare</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.locationRow}>
           {locations.map((loc) => (
             <TouchableOpacity
@@ -162,7 +165,7 @@ export default function CheckoutScreen() {
             onPress={() => { setDayOffset(1); setSelectedTime(null); }}
           >
             <Text style={[styles.dayBtnText, dayOffset === 1 && styles.dayBtnTextActive]}>
-              Mâine
+              Maine
             </Text>
           </TouchableOpacity>
         </View>
@@ -205,7 +208,7 @@ export default function CheckoutScreen() {
         </View>
         {selectedLocationObj && selectedTime && (
           <Text style={styles.summaryDetail}>
-            {selectedLocationObj.name} · {dayOffset === 0 ? "Azi" : "Mâine"}, {selectedTime}
+            {selectedLocationObj.name} · {dayOffset === 0 ? "Azi" : "Maine"}, {selectedTime}
           </Text>
         )}
         <TouchableOpacity
@@ -217,7 +220,7 @@ export default function CheckoutScreen() {
           disabled={placing || !selectedLocation || !selectedTime}
         >
           <Text style={styles.placeButtonText}>
-            {placing ? "Se plasează..." : "Plasează comanda"}
+            {placing ? "Se plaseaza..." : "Plaseaza comanda"}
           </Text>
         </TouchableOpacity>
       </View>
@@ -225,72 +228,75 @@ export default function CheckoutScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#fff" },
-  content: { padding: 24, paddingBottom: 16 },
-  title: { fontSize: 24, fontWeight: "bold", marginBottom: 24 },
-  sectionTitle: { fontSize: 18, fontWeight: "600", marginBottom: 12, marginTop: 8 },
-  locationRow: { marginBottom: 16 },
-  locationChip: {
-    backgroundColor: "#f8f4f0",
-    borderRadius: 12,
-    padding: 12,
-    marginRight: 10,
-    width: 180,
-    borderWidth: 2,
-    borderColor: "transparent",
-  },
-  locationChipActive: { borderColor: "#6F4E37", backgroundColor: "#6F4E37" },
-  locationChipName: { fontSize: 14, fontWeight: "600", color: "#333" },
-  locationChipAddr: { fontSize: 12, color: "#666", marginTop: 2 },
-  locationChipTextActive: { color: "#fff" },
-  dayRow: { flexDirection: "row", gap: 12, marginBottom: 16 },
-  dayBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 10,
-    backgroundColor: "#f0f0f0",
-    alignItems: "center",
-  },
-  dayBtnActive: { backgroundColor: "#6F4E37" },
-  dayBtnText: { fontSize: 16, fontWeight: "600", color: "#333" },
-  dayBtnTextActive: { color: "#fff" },
-  timeGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  timeSlot: {
-    width: "22%",
-    paddingVertical: 10,
-    borderRadius: 8,
-    backgroundColor: "#f8f4f0",
-    alignItems: "center",
-  },
-  timeSlotActive: { backgroundColor: "#6F4E37" },
-  timeSlotDisabled: { backgroundColor: "#f0f0f0", opacity: 0.4 },
-  timeSlotText: { fontSize: 14, fontWeight: "500", color: "#333" },
-  timeSlotTextActive: { color: "#fff" },
-  timeSlotTextDisabled: { color: "#999" },
-  footer: {
-    padding: 20,
-    borderTopWidth: 1,
-    borderTopColor: "#eee",
-  },
-  summaryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 4,
-  },
-  summaryLabel: { fontSize: 18, fontWeight: "600" },
-  summaryAmount: { fontSize: 22, fontWeight: "700", color: "#6F4E37" },
-  summaryDetail: { fontSize: 14, color: "#666", marginBottom: 16 },
-  placeButton: {
-    backgroundColor: "#6F4E37",
-    borderRadius: 12,
-    padding: 16,
-    alignItems: "center",
-  },
-  placeButtonDisabled: { opacity: 0.5 },
-  placeButtonText: { color: "#fff", fontSize: 18, fontWeight: "600" },
-});
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.background },
+    content: { padding: spacing.lg, paddingBottom: spacing.md },
+    title: { fontSize: 24, fontWeight: "bold", color: colors.text, marginBottom: spacing.lg },
+    sectionTitle: { fontSize: 18, fontWeight: "600", color: colors.text, marginBottom: 12, marginTop: spacing.sm },
+    locationRow: { marginBottom: spacing.md },
+    locationChip: {
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radii.md,
+      padding: 12,
+      marginRight: 10,
+      width: 180,
+      borderWidth: 2,
+      borderColor: "transparent",
+    },
+    locationChipActive: { borderColor: colors.primary, backgroundColor: colors.primary },
+    locationChipName: { fontSize: 14, fontWeight: "600", color: colors.text },
+    locationChipAddr: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+    locationChipTextActive: { color: colors.buttonText },
+    dayRow: { flexDirection: "row", gap: 12, marginBottom: spacing.md },
+    dayBtn: {
+      flex: 1,
+      paddingVertical: 12,
+      borderRadius: radii.sm,
+      backgroundColor: colors.chipBackground,
+      alignItems: "center",
+    },
+    dayBtnActive: { backgroundColor: colors.primary },
+    dayBtnText: { fontSize: 16, fontWeight: "600", color: colors.text },
+    dayBtnTextActive: { color: colors.buttonText },
+    timeGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.sm,
+    },
+    timeSlot: {
+      width: "22%",
+      paddingVertical: 10,
+      borderRadius: radii.sm,
+      backgroundColor: colors.surfaceAlt,
+      alignItems: "center",
+    },
+    timeSlotActive: { backgroundColor: colors.primary },
+    timeSlotDisabled: { backgroundColor: colors.chipBackground, opacity: 0.4 },
+    timeSlotText: { fontSize: 14, fontWeight: "500", color: colors.text },
+    timeSlotTextActive: { color: colors.buttonText },
+    timeSlotTextDisabled: { color: colors.textMuted },
+    footer: {
+      padding: 20,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    summaryRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginBottom: 4,
+    },
+    summaryLabel: { fontSize: 18, fontWeight: "600", color: colors.text },
+    summaryAmount: { fontSize: 22, fontWeight: "700", color: colors.primary },
+    summaryDetail: { fontSize: 14, color: colors.textSecondary, marginBottom: spacing.md },
+    placeButton: {
+      backgroundColor: colors.primary,
+      borderRadius: radii.md,
+      padding: 16,
+      alignItems: "center",
+    },
+    placeButtonDisabled: { opacity: 0.5 },
+    placeButtonText: { color: colors.buttonText, fontSize: 18, fontWeight: "600" },
+  });
+}

@@ -1,9 +1,13 @@
+import { useMemo } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useTheme, ThemeColors, spacing, radii, cardShadow } from "../lib/theme";
 
 export default function OrderConfirmationScreen() {
   const router = useRouter();
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const params = useLocalSearchParams<{
     orderId: string;
     locationName: string;
@@ -18,20 +22,22 @@ export default function OrderConfirmationScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.iconContainer}>
-        <Ionicons name="checkmark-circle" size={80} color="#5cb85c" />
+        <View style={styles.iconCircle}>
+          <Ionicons name="checkmark" size={40} color="#fff" />
+        </View>
       </View>
 
-      <Text style={styles.title}>Comanda a fost plasată!</Text>
-      <Text style={styles.subtitle}>Comanda ta este în curs de procesare</Text>
+      <Text style={styles.title}>Comanda a fost plasata!</Text>
+      <Text style={styles.subtitle}>Comanda ta este in curs de procesare</Text>
 
       <View style={styles.card}>
         <View style={styles.row}>
-          <Text style={styles.label}>Număr comandă</Text>
+          <Text style={styles.label}>Numar comanda</Text>
           <Text style={styles.value}>#{shortId}</Text>
         </View>
         <View style={styles.divider} />
         <View style={styles.row}>
-          <Text style={styles.label}>Locație</Text>
+          <Text style={styles.label}>Locatie</Text>
           <View style={styles.rightCol}>
             <Text style={styles.value}>{params.locationName}</Text>
             <Text style={styles.detail}>{params.locationAddress}</Text>
@@ -54,68 +60,80 @@ export default function OrderConfirmationScreen() {
       </View>
 
       <Text style={styles.notifHint}>
-        Vei primi o notificare când comanda e gata de ridicare.
+        Vei primi o notificare cand comanda e gata de ridicare.
       </Text>
 
       <TouchableOpacity
         style={styles.button}
         onPress={() => router.replace("/(tabs)/home")}
       >
-        <Text style={styles.buttonText}>Înapoi la meniu</Text>
+        <Text style={styles.buttonText}>Inapoi la meniu</Text>
       </TouchableOpacity>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#fff",
-    padding: 24,
-    justifyContent: "center",
-  },
-  iconContainer: { alignItems: "center", marginBottom: 16 },
-  title: {
-    fontSize: 24,
-    fontWeight: "bold",
-    textAlign: "center",
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: "#666",
-    textAlign: "center",
-    marginBottom: 32,
-  },
-  card: {
-    backgroundColor: "#f8f4f0",
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 32,
-  },
-  row: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    paddingVertical: 10,
-  },
-  rightCol: { alignItems: "flex-end" },
-  label: { fontSize: 15, color: "#666" },
-  value: { fontSize: 15, fontWeight: "600", color: "#333" },
-  detail: { fontSize: 13, color: "#999", marginTop: 2 },
-  totalValue: { fontSize: 18, fontWeight: "700", color: "#6F4E37" },
-  divider: { height: 1, backgroundColor: "#e8e0d8" },
-  notifHint: {
-    fontSize: 14,
-    color: "#999",
-    textAlign: "center",
-    marginBottom: 24,
-  },
-  button: {
-    backgroundColor: "#6F4E37",
-    borderRadius: 12,
-    padding: 16,
-    alignItems: "center",
-  },
-  buttonText: { color: "#fff", fontSize: 18, fontWeight: "600" },
-});
+function createStyles(colors: ThemeColors, isDark: boolean) {
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+      padding: spacing.lg,
+      justifyContent: "center",
+    },
+    iconContainer: { alignItems: "center", marginBottom: spacing.md },
+    iconCircle: {
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      backgroundColor: colors.success,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    title: {
+      fontSize: 24,
+      fontWeight: "bold",
+      color: colors.text,
+      textAlign: "center",
+      marginBottom: spacing.sm,
+    },
+    subtitle: {
+      fontSize: 16,
+      color: colors.textSecondary,
+      textAlign: "center",
+      marginBottom: spacing.xl,
+    },
+    card: {
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radii.lg,
+      padding: 20,
+      marginBottom: spacing.xl,
+      ...cardShadow(isDark),
+    },
+    row: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "flex-start",
+      paddingVertical: 10,
+    },
+    rightCol: { alignItems: "flex-end" },
+    label: { fontSize: 15, color: colors.textSecondary },
+    value: { fontSize: 15, fontWeight: "600", color: colors.text },
+    detail: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
+    totalValue: { fontSize: 18, fontWeight: "700", color: colors.primary },
+    divider: { height: 1, backgroundColor: colors.border },
+    notifHint: {
+      fontSize: 14,
+      color: colors.textMuted,
+      textAlign: "center",
+      marginBottom: spacing.lg,
+    },
+    button: {
+      backgroundColor: colors.primary,
+      borderRadius: radii.md,
+      padding: 16,
+      alignItems: "center",
+    },
+    buttonText: { color: colors.buttonText, fontSize: 18, fontWeight: "600" },
+  });
+}
