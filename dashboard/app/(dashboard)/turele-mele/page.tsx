@@ -1,18 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import api from "@/lib/api";
+import { GeneratedShift } from "@/lib/types";
 
 const DAYS = ["Luni", "Marti", "Miercuri", "Joi", "Vineri", "Sambata", "Duminica"];
 const HOURS = Array.from({ length: 14 }, (_, i) => i + 7); // 7:00 - 20:00
-
-// Mock current week shifts
-const MY_SHIFTS = [
-  { day: 0, start: "08:00", end: "14:00", location: "Downtown Roastery" },
-  { day: 1, start: "08:00", end: "14:00", location: "Downtown Roastery" },
-  { day: 2, start: "14:00", end: "20:00", location: "Mall Promenada" },
-  { day: 4, start: "08:00", end: "18:00", location: "Downtown Roastery" },
-];
 
 const dayColors = [
   "bg-sky-100 text-sky-800 border-sky-200",
@@ -41,16 +34,44 @@ function getCurrentMonday(): string {
 }
 
 export default function TureleMelePage() {
-  // Availability grid: [day][hour] = available
+  // --- My Shifts (real API) ---
+  const [shifts, setShifts] = useState<GeneratedShift[]>([]);
+  const [loadingShifts, setLoadingShifts] = useState(true);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const currentMonday = getCurrentMonday();
+  const nextMonday = getNextMonday();
+
+  const fetchShifts = useCallback(async () => {
+    try {
+      const res = await api.get("/schedules/my-shifts", {
+        params: { week_start_date: currentMonday },
+      });
+      setShifts(res.data);
+    } catch {
+      // No shifts or not generated yet
+      setShifts([]);
+    } finally {
+      setLoadingShifts(false);
+    }
+  }, [currentMonday]);
+
+  useEffect(() => {
+    fetchShifts();
+    // Poll every 30s for schedule changes
+    pollRef.current = setInterval(fetchShifts, 30000);
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, [fetchShifts]);
+
+  // --- Availability grid for next week ---
   const [grid, setGrid] = useState<boolean[][]>(() =>
     Array.from({ length: 7 }, () => Array(14).fill(false))
   );
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [loadingAvail, setLoadingAvail] = useState(true);
-
-  const nextMonday = getNextMonday();
-  const currentMonday = getCurrentMonday();
 
   // Load existing availability
   useEffect(() => {
@@ -130,20 +151,31 @@ export default function TureleMelePage() {
       <h1 className="text-2xl font-bold text-coffee-900">Turele Mele</h1>
       <p className="mt-1 text-sm text-coffee-400">Program si disponibilitate</p>
 
-      {/* Current week shifts */}
+      {/* Current week shifts (real API) */}
       <div className="mt-8 rounded-2xl border border-coffee-200 bg-white p-6 shadow-sm">
         <h2 className="text-lg font-semibold text-coffee-900 mb-1">Turele Mele — Saptamana Curenta</h2>
         <p className="text-xs text-coffee-400 mb-4">Saptamana {currentMonday}</p>
 
-        {MY_SHIFTS.length === 0 ? (
+        {loadingShifts ? (
+          <div className="flex justify-center py-8">
+            <div className="h-6 w-6 animate-spin rounded-full border-4 border-coffee-600 border-t-transparent" />
+          </div>
+        ) : shifts.length === 0 ? (
           <p className="text-sm text-coffee-300 py-4 text-center">Nicio tura programata</p>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {MY_SHIFTS.map((shift, i) => (
-              <div key={i} className={`rounded-xl border p-4 ${dayColors[shift.day]}`}>
-                <p className="text-sm font-bold">{DAYS[shift.day]}</p>
-                <p className="text-lg font-semibold mt-0.5">{shift.start} — {shift.end}</p>
-                <p className="text-xs mt-1 opacity-70">{shift.location}</p>
+            {shifts.map((shift) => (
+              <div key={shift.id} className={`rounded-xl border p-4 ${dayColors[shift.day_of_week] || dayColors[0]}`}>
+                <p className="text-sm font-bold">{DAYS[shift.day_of_week]}</p>
+                <p className="text-lg font-semibold mt-0.5">{shift.start_time} — {shift.end_time}</p>
+                <p className="text-xs mt-1 opacity-70">
+                  {shift.location_name || "Locatie necunoscuta"}
+                  {shift.is_cross_location && (
+                    <span className="ml-2 rounded bg-red-200 px-1.5 py-0.5 text-[10px] font-semibold text-red-700">
+                      Cross-locatie
+                    </span>
+                  )}
+                </p>
               </div>
             ))}
           </div>
