@@ -57,3 +57,25 @@ export interface StaffAvailability {
   week_start_date: string;
   created_at: string;
 }
+
+export interface GeneratedShift {
+  id: string;
+  user_id: string;
+  location_id: string;
+  week_start_date: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  is_cross_location: boolean;
+  staff_name: string;
+  location_name?: string;
+  created_at: string;
+}
+
+export interface WeekSchedule {
+  location_id: string;
+  location_name: string;
+  week_start_date: string;
+  shifts: GeneratedShift[];
+  generated_at: string | null;
+}

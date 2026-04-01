@@ -1,50 +1,169 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import api from "../../../lib/api";
+import { Location, WeekSchedule, GeneratedShift } from "../../../lib/types";
 
 const DAYS = ["Luni", "Marti", "Miercuri", "Joi", "Vineri", "Sambata", "Duminica"];
-const SLOTS = ["07-09", "09-12", "12-15", "15-18", "18-21"];
 
-const LOCATIONS = [
-  { id: "1", name: "Downtown Roastery" },
-  { id: "2", name: "Mall Promenada" },
+const STAFF_COLORS = [
+  "bg-sky-200 text-sky-800",
+  "bg-amber-200 text-amber-800",
+  "bg-emerald-200 text-emerald-800",
+  "bg-purple-200 text-purple-800",
+  "bg-rose-200 text-rose-800",
+  "bg-teal-200 text-teal-800",
+  "bg-orange-200 text-orange-800",
+  "bg-indigo-200 text-indigo-800",
+  "bg-lime-200 text-lime-800",
+  "bg-fuchsia-200 text-fuchsia-800",
 ];
 
-const BARISTAS = [
-  { name: "Ana P.", color: "bg-sky-200 text-sky-800" },
-  { name: "Mihai R.", color: "bg-amber-200 text-amber-800" },
-  { name: "Elena D.", color: "bg-emerald-200 text-emerald-800" },
-  { name: "Vlad T.", color: "bg-purple-200 text-purple-800" },
-];
+function getMonday(d: Date): Date {
+  const day = d.getDay();
+  const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+  const monday = new Date(d);
+  monday.setDate(diff);
+  monday.setHours(0, 0, 0, 0);
+  return monday;
+}
 
-// Mock schedule: [dayIndex][slotIndex] = barista names
-const MOCK_SCHEDULE: string[][][] = [
-  [["Ana P.", "Mihai R."], ["Ana P."], ["Elena D.", "Vlad T."], ["Elena D."], ["Vlad T."]],
-  [["Ana P.", "Mihai R."], ["Mihai R."], ["Elena D."], ["Elena D."], []],
-  [["Ana P.", "Mihai R."], ["Ana P."], ["Elena D.", "Vlad T."], ["Vlad T."], []],
-  [["Ana P.", "Mihai R."], ["Ana P.", "Mihai R."], ["Elena D."], ["Elena D., Vlad T."], ["Vlad T."]],
-  [["Ana P.", "Mihai R."], ["Ana P.", "Mihai R."], ["Elena D.", "Vlad T."], ["Vlad T.", "Mihai R."], ["Ana P.", "Elena D.", "Vlad T."]],
-  [["Mihai R."], ["Mihai R.", "Vlad T."], ["Vlad T."], [], []],
-  [[], ["Elena D."], ["Elena D."], [], []],
-];
+function formatDate(d: Date): string {
+  return d.toISOString().split("T")[0];
+}
 
-// Heatmap: volume per slot [day][slot] 0-1
-const HEATMAP: number[][] = [
-  [0.8, 0.5, 0.6, 0.4, 0.3],
-  [0.7, 0.4, 0.5, 0.3, 0.2],
-  [0.8, 0.5, 0.6, 0.5, 0.3],
-  [0.9, 0.6, 0.5, 0.4, 0.4],
-  [0.9, 0.7, 0.7, 0.6, 0.9],
-  [0.5, 0.6, 0.4, 0.2, 0.1],
-  [0.2, 0.3, 0.3, 0.1, 0.0],
-];
+function formatDateRo(d: Date): string {
+  return d.toLocaleDateString("ro-RO", { day: "numeric", month: "short", year: "numeric" });
+}
 
-function baristaColor(name: string) {
-  return BARISTAS.find((b) => name.startsWith(b.name.split(" ")[0]))?.color || "bg-gray-200 text-gray-700";
+/** Build time slots from shifts: find min/max time, create hourly-ish grid */
+function buildTimeSlots(shifts: GeneratedShift[]): string[] {
+  if (shifts.length === 0) return [];
+
+  const times = new Set<string>();
+  for (const s of shifts) {
+    times.add(s.start_time);
+    times.add(s.end_time);
+  }
+  const sorted = Array.from(times).sort();
+  // Create slot labels from consecutive pairs
+  const slots: string[] = [];
+  for (let i = 0; i < sorted.length - 1; i++) {
+    slots.push(`${sorted[i]}-${sorted[i + 1]}`);
+  }
+  return slots;
+}
+
+/** For a given day and time slot, find which staff are assigned */
+function getStaffForSlot(
+  shifts: GeneratedShift[],
+  dayIndex: number,
+  slotStart: string,
+  slotEnd: string
+): GeneratedShift[] {
+  return shifts.filter((s) => {
+    if (s.day_of_week !== dayIndex) return false;
+    // Shift overlaps slot if shift.start < slotEnd && shift.end > slotStart
+    return s.start_time < slotEnd && s.end_time > slotStart;
+  });
 }
 
 export default function TurePage() {
-  const [location, setLocation] = useState(LOCATIONS[0].id);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [selectedLocationId, setSelectedLocationId] = useState<string>("");
+  const [weekStart, setWeekStart] = useState<Date>(getMonday(new Date()));
+  const [schedule, setSchedule] = useState<WeekSchedule | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  // Fetch locations
+  useEffect(() => {
+    api.get("/locations/").then((res) => {
+      setLocations(res.data);
+      if (res.data.length > 0 && !selectedLocationId) {
+        setSelectedLocationId(res.data[0].id);
+      }
+    });
+  }, []);
+
+  // Fetch schedule when location or week changes
+  const fetchSchedule = useCallback(async () => {
+    if (!selectedLocationId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.get("/schedules/", {
+        params: {
+          location_id: selectedLocationId,
+          week_start_date: formatDate(weekStart),
+        },
+      });
+      setSchedule(res.data);
+    } catch {
+      setSchedule(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedLocationId, weekStart]);
+
+  useEffect(() => {
+    fetchSchedule();
+  }, [fetchSchedule]);
+
+  // Generate schedule
+  const handleGenerate = async () => {
+    if (!selectedLocationId) return;
+    setGenerating(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await api.post("/schedules/generate", {
+        location_id: selectedLocationId,
+        week_start_date: formatDate(weekStart),
+        use_ai: true,
+      });
+      setSchedule(res.data);
+      setSuccess("Program generat cu succes!");
+      setTimeout(() => setSuccess(null), 3000);
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || "Eroare la generare";
+      setError(msg);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  // Week navigation
+  const prevWeek = () => {
+    const d = new Date(weekStart);
+    d.setDate(d.getDate() - 7);
+    setWeekStart(d);
+  };
+  const nextWeek = () => {
+    const d = new Date(weekStart);
+    d.setDate(d.getDate() + 7);
+    setWeekStart(d);
+  };
+
+  // Build unique staff list and color map
+  const staffColorMap = useMemo(() => {
+    if (!schedule) return {};
+    const names = Array.from(new Set(schedule.shifts.map((s) => s.staff_name))).sort();
+    const map: Record<string, string> = {};
+    names.forEach((name, i) => {
+      map[name] = STAFF_COLORS[i % STAFF_COLORS.length];
+    });
+    return map;
+  }, [schedule]);
+
+  const timeSlots = useMemo(() => {
+    return schedule ? buildTimeSlots(schedule.shifts) : [];
+  }, [schedule]);
+
+  const weekEndDate = new Date(weekStart);
+  weekEndDate.setDate(weekEndDate.getDate() + 6);
 
   return (
     <div>
@@ -53,106 +172,144 @@ export default function TurePage() {
           <h1 className="text-2xl font-bold text-coffee-900">Planificare Ture</h1>
           <p className="mt-1 text-sm text-coffee-400">Program saptamanal optimizat per locatie</p>
         </div>
-        <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700">Demo — Date simulate</span>
+        <button
+          onClick={handleGenerate}
+          disabled={generating || !selectedLocationId}
+          className="rounded-xl bg-coffee-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-coffee-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        >
+          {generating ? (
+            <span className="flex items-center gap-2">
+              <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+              Se genereaza...
+            </span>
+          ) : "Genereaza program"}
+        </button>
       </div>
 
-      <div className="mt-6 flex items-center gap-3">
-        <label className="text-sm font-medium text-coffee-600">Locatie:</label>
-        <select
-          value={location}
-          onChange={(e) => setLocation(e.target.value)}
-          className="rounded-xl border border-coffee-200 bg-white px-3 py-2 text-sm focus:border-coffee-600 focus:outline-none focus:ring-1 focus:ring-coffee-600 transition-colors"
-        >
-          {LOCATIONS.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-        </select>
+      {/* Controls: location dropdown + week nav */}
+      <div className="mt-6 flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-2">
+          <label className="text-sm font-medium text-coffee-600">Locatie:</label>
+          <select
+            value={selectedLocationId}
+            onChange={(e) => setSelectedLocationId(e.target.value)}
+            className="rounded-xl border border-coffee-200 bg-white px-3 py-2 text-sm focus:border-coffee-600 focus:outline-none focus:ring-1 focus:ring-coffee-600 transition-colors"
+          >
+            {locations.map((l) => (
+              <option key={l.id} value={l.id}>{l.name}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button onClick={prevWeek} className="rounded-lg border border-coffee-200 px-2 py-1 text-coffee-600 hover:bg-coffee-50 transition-colors">
+            &larr;
+          </button>
+          <span className="text-sm font-medium text-coffee-700">
+            {formatDateRo(weekStart)} — {formatDateRo(weekEndDate)}
+          </span>
+          <button onClick={nextWeek} className="rounded-lg border border-coffee-200 px-2 py-1 text-coffee-600 hover:bg-coffee-50 transition-colors">
+            &rarr;
+          </button>
+        </div>
       </div>
+
+      {/* Status messages */}
+      {success && (
+        <div className="mt-4 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-700">
+          {success}
+        </div>
+      )}
+      {error && (
+        <div className="mt-4 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
 
       {/* Legend */}
-      <div className="mt-4 flex flex-wrap gap-2">
-        {BARISTAS.map((b) => (
-          <span key={b.name} className={`rounded-full px-3 py-1 text-xs font-semibold ${b.color}`}>{b.name}</span>
-        ))}
-      </div>
+      {schedule && schedule.shifts.length > 0 && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {Object.entries(staffColorMap).map(([name, color]) => (
+            <span key={name} className={`rounded-full px-3 py-1 text-xs font-semibold ${color}`}>
+              {name}
+            </span>
+          ))}
+          <span className="rounded-full px-3 py-1 text-xs font-semibold bg-red-100 text-red-700 border border-dashed border-red-300">
+            &#x21C4; Cross-locatie
+          </span>
+        </div>
+      )}
 
       {/* Schedule grid */}
-      <div className="mt-6 overflow-x-auto rounded-2xl border border-coffee-200 bg-white shadow-sm">
-        <table className="w-full min-w-[800px]">
-          <thead>
-            <tr className="border-b border-coffee-100 bg-coffee-50/50">
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-coffee-400 w-20">Ora</th>
-              {DAYS.map((d) => (
-                <th key={d} className="px-2 py-3 text-center text-xs font-semibold uppercase tracking-wider text-coffee-400">{d}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-coffee-50">
-            {SLOTS.map((slot, si) => (
-              <tr key={slot} className="hover:bg-coffee-50/30 transition-colors">
-                <td className="px-4 py-3 text-sm font-medium text-coffee-600">{slot}</td>
-                {DAYS.map((_, di) => (
-                  <td key={di} className="px-2 py-2 text-center">
-                    <div className="flex flex-wrap justify-center gap-1">
-                      {(MOCK_SCHEDULE[di]?.[si] || []).map((name, i) => (
-                        <span key={i} className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${baristaColor(name)}`}>
-                          {name}
-                        </span>
-                      ))}
-                      {(!MOCK_SCHEDULE[di]?.[si] || MOCK_SCHEDULE[di][si].length === 0) && (
-                        <span className="text-xs text-coffee-200">—</span>
-                      )}
-                    </div>
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Heatmap */}
-      <div className="mt-8 rounded-2xl border border-coffee-200 bg-white p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-coffee-900 mb-4">Heatmap Volum Comenzi</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[600px]">
+      {loading ? (
+        <div className="mt-8 flex items-center justify-center py-12">
+          <svg className="animate-spin h-8 w-8 text-coffee-400" viewBox="0 0 24 24" fill="none">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+          </svg>
+        </div>
+      ) : schedule && schedule.shifts.length > 0 ? (
+        <div className="mt-6 overflow-x-auto rounded-2xl border border-coffee-200 bg-white shadow-sm">
+          <table className="w-full min-w-[800px]">
             <thead>
-              <tr>
-                <th className="w-20" />
+              <tr className="border-b border-coffee-100 bg-coffee-50/50">
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-coffee-400 w-28">Ora</th>
                 {DAYS.map((d) => (
-                  <th key={d} className="px-2 py-2 text-center text-xs font-semibold text-coffee-400">{d.slice(0, 3)}</th>
+                  <th key={d} className="px-2 py-3 text-center text-xs font-semibold uppercase tracking-wider text-coffee-400">{d}</th>
                 ))}
               </tr>
             </thead>
-            <tbody>
-              {SLOTS.map((slot, si) => (
-                <tr key={slot}>
-                  <td className="px-2 py-1 text-xs font-medium text-coffee-500">{slot}</td>
-                  {DAYS.map((_, di) => {
-                    const intensity = HEATMAP[di]?.[si] ?? 0;
-                    return (
-                      <td key={di} className="px-1 py-1">
-                        <div
-                          className="h-8 rounded-lg transition-all"
-                          style={{ backgroundColor: `rgba(111, 78, 55, ${intensity})` }}
-                          title={`${Math.round(intensity * 100)}% volum`}
-                        />
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+            <tbody className="divide-y divide-coffee-50">
+              {timeSlots.map((slot) => {
+                const [slotStart, slotEnd] = slot.split("-");
+                return (
+                  <tr key={slot} className="hover:bg-coffee-50/30 transition-colors">
+                    <td className="px-4 py-3 text-sm font-medium text-coffee-600">{slot}</td>
+                    {DAYS.map((_, di) => {
+                      const staffShifts = getStaffForSlot(schedule.shifts, di, slotStart, slotEnd);
+                      return (
+                        <td key={di} className="px-2 py-2 text-center">
+                          <div className="flex flex-wrap justify-center gap-1">
+                            {staffShifts.map((s) => (
+                              <span
+                                key={s.id}
+                                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${staffColorMap[s.staff_name] || "bg-gray-200 text-gray-700"} ${s.is_cross_location ? "border border-dashed border-red-400" : ""}`}
+                              >
+                                {s.staff_name}
+                              </span>
+                            ))}
+                            {staffShifts.length === 0 && (
+                              <span className="text-xs text-coffee-200">&mdash;</span>
+                            )}
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
-        <div className="mt-3 flex items-center justify-center gap-2 text-xs text-coffee-400">
-          <span>Volum mic</span>
-          <div className="flex gap-0.5">
-            {[0.1, 0.3, 0.5, 0.7, 0.9].map((v) => (
-              <div key={v} className="h-3 w-6 rounded" style={{ backgroundColor: `rgba(111, 78, 55, ${v})` }} />
-            ))}
-          </div>
-          <span>Volum mare</span>
+      ) : (
+        <div className="mt-8 rounded-2xl border-2 border-dashed border-coffee-200 bg-coffee-50/30 py-16 text-center">
+          <div className="text-4xl mb-3">📋</div>
+          <h3 className="text-lg font-semibold text-coffee-700">Niciun program generat</h3>
+          <p className="mt-1 text-sm text-coffee-400">
+            Selecteaza o locatie si apasa &quot;Genereaza program&quot; pentru a crea programul saptamanal.
+          </p>
         </div>
-      </div>
+      )}
+
+      {/* Generation info */}
+      {schedule?.generated_at && (
+        <p className="mt-3 text-xs text-coffee-400 text-right">
+          Generat la: {new Date(schedule.generated_at).toLocaleString("ro-RO")}
+        </p>
+      )}
     </div>
   );
 }
