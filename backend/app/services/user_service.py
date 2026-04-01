@@ -73,6 +73,16 @@ class UserService:
         return user
 
     @staticmethod
+    async def assign_location(db: AsyncSession, user_id: uuid.UUID, location_id: uuid.UUID) -> User | None:
+        user = await UserService.get_by_id(db, user_id)
+        if not user:
+            return None
+        user.location_id = location_id
+        await db.commit()
+        await db.refresh(user)
+        return user
+
+    @staticmethod
     async def update_role(db: AsyncSession, user_id: uuid.UUID, role: str) -> User | None:
         user = await UserService.get_by_id(db, user_id)
         if not user:

@@ -44,3 +44,7 @@ class StaffCreate(BaseModel):
 
 class RoleUpdate(BaseModel):
     role: str = Field(pattern="^(staff|owner)$")
+
+
+class LocationAssign(BaseModel):
+    location_id: uuid.UUID

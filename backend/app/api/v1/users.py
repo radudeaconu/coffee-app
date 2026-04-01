@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, status
 from app.api.deps import CurrentUser, DbSession
 from app.core.security import create_access_token
 from app.schemas.token import Token
-from app.schemas.user import UserCreate, UserLogin, UserResponse, UserUpdate, StaffCreate, RoleUpdate
+from app.schemas.user import UserCreate, UserLogin, UserResponse, UserUpdate, StaffCreate, RoleUpdate, LocationAssign
 from app.services.user_service import UserService
 
 router = APIRouter()
@@ -61,6 +61,18 @@ async def create_staff(data: StaffCreate, current_user: CurrentUser, db: DbSessi
     user = await UserService.create_staff(db, data)
     if user is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+    return user
+
+
+@router.put("/{user_id}/location", response_model=UserResponse)
+async def assign_user_location(
+    user_id: uuid.UUID, data: LocationAssign, current_user: CurrentUser, db: DbSession
+):
+    if current_user.role != "owner":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owners only")
+    user = await UserService.assign_location(db, user_id, data.location_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return user
 
 

@@ -1,4 +1,4 @@
-"""Tests for the schedule service (deterministic mode, no API key needed)."""
+"""Tests for the schedule service and API (deterministic mode, no API key needed)."""
 
 from datetime import date, time
 
@@ -12,6 +12,144 @@ from app.services.schedule_service import (
     generate_deterministic_schedule,
     parse_opening_hours,
 )
+
+
+# --- API-level tests ---
+
+
+async def _setup_location_staff_via_api(db_session, client, owner_user):
+    """Create location + staff with availability, return (location, staff, week_start)."""
+    location = Location(
+        name="API Cafe",
+        address="789 API St",
+        latitude=0.0,
+        longitude=0.0,
+        opening_hours={"mon-fri": "08:00-20:00"},
+    )
+    db_session.add(location)
+    await db_session.flush()
+
+    staff = await _create_user(db_session, "api_staff@test.com", UserRole.STAFF, "API Staff")
+    staff.location_id = location.id
+    await db_session.flush()
+
+    week_start = date(2026, 4, 6)
+    avail = StaffAvailability(
+        user_id=staff.id,
+        day_of_week=0,
+        start_time=time(8, 0),
+        end_time=time(20, 0),
+        week_start_date=week_start,
+    )
+    db_session.add(avail)
+    await db_session.commit()
+
+    return location, staff, week_start
+
+
+async def test_api_generate_schedule_as_owner(client, owner_user, db_session):
+    location, staff, week_start = await _setup_location_staff_via_api(
+        db_session, client, owner_user
+    )
+    resp = await client.post(
+        "/api/v1/schedules/generate",
+        json={
+            "location_id": str(location.id),
+            "week_start_date": week_start.isoformat(),
+            "use_ai": False,
+        },
+        headers=_auth_headers(owner_user),
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["location_name"] == "API Cafe"
+    assert len(data["shifts"]) > 0
+
+
+async def test_api_generate_schedule_as_staff_forbidden(client, staff_user, db_session):
+    location = Location(
+        name="Forbidden Cafe", address="No", latitude=0.0, longitude=0.0,
+        opening_hours={"mon": "08:00-20:00"},
+    )
+    db_session.add(location)
+    await db_session.commit()
+    await db_session.refresh(location)
+
+    resp = await client.post(
+        "/api/v1/schedules/generate",
+        json={
+            "location_id": str(location.id),
+            "week_start_date": "2026-04-06",
+            "use_ai": False,
+        },
+        headers=_auth_headers(staff_user),
+    )
+    assert resp.status_code == 403
+
+
+async def test_api_get_schedule(client, owner_user, db_session):
+    location, staff, week_start = await _setup_location_staff_via_api(
+        db_session, client, owner_user
+    )
+    # Generate first
+    await client.post(
+        "/api/v1/schedules/generate",
+        json={
+            "location_id": str(location.id),
+            "week_start_date": week_start.isoformat(),
+            "use_ai": False,
+        },
+        headers=_auth_headers(owner_user),
+    )
+    # Then fetch
+    resp = await client.get(
+        f"/api/v1/schedules/?location_id={location.id}&week_start_date={week_start.isoformat()}",
+        headers=_auth_headers(owner_user),
+    )
+    assert resp.status_code == 200
+    assert len(resp.json()["shifts"]) > 0
+
+
+async def test_api_my_shifts(client, owner_user, db_session):
+    location, staff, week_start = await _setup_location_staff_via_api(
+        db_session, client, owner_user
+    )
+    # Generate
+    await client.post(
+        "/api/v1/schedules/generate",
+        json={
+            "location_id": str(location.id),
+            "week_start_date": week_start.isoformat(),
+            "use_ai": False,
+        },
+        headers=_auth_headers(owner_user),
+    )
+    # Fetch as staff
+    resp = await client.get(
+        f"/api/v1/schedules/my-shifts?week_start_date={week_start.isoformat()}",
+        headers=_auth_headers(staff),
+    )
+    assert resp.status_code == 200
+    shifts = resp.json()
+    assert len(shifts) > 0
+    assert all(s["user_id"] == str(staff.id) for s in shifts)
+
+
+async def test_api_assign_location(client, owner_user, staff_user, db_session):
+    location = Location(
+        name="Assign Cafe", address="Assign St", latitude=0.0, longitude=0.0,
+    )
+    db_session.add(location)
+    await db_session.commit()
+    await db_session.refresh(location)
+
+    resp = await client.put(
+        f"/api/v1/users/{staff_user.id}/location",
+        json={"location_id": str(location.id)},
+        headers=_auth_headers(owner_user),
+    )
+    assert resp.status_code == 200
+    assert resp.json()["location_id"] == str(location.id)
 
 
 # --- Unit tests for helpers ---
