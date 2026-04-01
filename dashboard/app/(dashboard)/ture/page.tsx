@@ -102,7 +102,7 @@ export default function TurePage() {
       });
       setSchedule(res.data);
     } catch {
-      setSchedule(null);
+      setSchedule({ location_id: selectedLocationId, location_name: "", week_start_date: formatDate(weekStart), shifts: [], generated_at: null });
     } finally {
       setLoading(false);
     }
@@ -119,14 +119,15 @@ export default function TurePage() {
     setError(null);
     setSuccess(null);
     try {
-      const res = await api.post("/schedules/generate", {
+      await api.post("/schedules/generate", {
         location_id: selectedLocationId,
         week_start_date: formatDate(weekStart),
         use_ai: true,
       });
-      setSchedule(res.data);
       setSuccess("Program generat cu succes!");
       setTimeout(() => setSuccess(null), 3000);
+      // Fetch the generated schedule
+      await fetchSchedule();
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || "Eroare la generare";
       setError(msg);
