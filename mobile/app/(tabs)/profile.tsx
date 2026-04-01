@@ -43,6 +43,19 @@ export default function ProfileScreen() {
         </Text>
       </View>
 
+      {(user?.credit_balance ?? 0) > 0 && (
+        <View style={styles.creditCard}>
+          <View style={styles.creditHeader}>
+            <View style={styles.creditIconWrap}>
+              <Ionicons name="wallet" size={20} color={colors.success} />
+            </View>
+            <Text style={styles.creditTitle}>Credit disponibil</Text>
+          </View>
+          <Text style={styles.creditAmount}>{Number(user?.credit_balance ?? 0).toFixed(2)} lei</Text>
+          <Text style={styles.creditHint}>Se aplica automat la urmatoarea comanda</Text>
+        </View>
+      )}
+
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Aspect</Text>
         <View style={styles.themeSelector}>
@@ -139,6 +152,35 @@ function createStyles(colors: ThemeColors, isDark: boolean) {
       marginBottom: 4,
     },
     loyaltyHint: { fontSize: 13, color: colors.textMuted },
+    creditCard: {
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radii.lg,
+      padding: spacing.lg,
+      marginBottom: spacing.lg,
+      ...cardShadow(isDark),
+    },
+    creditHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      marginBottom: spacing.sm,
+    },
+    creditIconWrap: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: isDark ? "rgba(34,197,94,0.15)" : "rgba(34,197,94,0.2)",
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    creditTitle: { fontSize: 16, fontWeight: "600", color: colors.text },
+    creditAmount: {
+      fontSize: 32,
+      fontWeight: "bold",
+      color: colors.success,
+      marginBottom: 4,
+    },
+    creditHint: { fontSize: 13, color: colors.textMuted },
     section: { marginBottom: spacing.lg },
     sectionTitle: {
       fontSize: 16,

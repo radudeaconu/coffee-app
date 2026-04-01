@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from app.models.order import Order, OrderItem, OrderStatus
 from app.models.product import Product
 from app.models.user import User
-from app.schemas.order import OrderCreate
+from app.schemas.order import OrderCreate, OrderUpdate
 
 
 class OrderService:
@@ -36,6 +36,15 @@ class OrderService:
                     customizations=item.customizations,
                 )
             )
+
+        # Apply credit balance if user has any
+        user_result = await db.execute(select(User).where(User.id == user_id))
+        user = user_result.scalar_one_or_none()
+        credit_applied = Decimal("0")
+        if user and user.credit_balance > 0:
+            credit_applied = min(user.credit_balance, total)
+            total -= credit_applied
+            user.credit_balance -= credit_applied
 
         order = Order(
             user_id=user_id,
@@ -105,3 +114,72 @@ class OrderService:
         await db.commit()
         await db.refresh(order)
         return await OrderService.get_order(db, order_id)
+
+    @staticmethod
+    async def update_order(
+        db: AsyncSession, order_id: uuid.UUID, user_id: uuid.UUID, data: OrderUpdate
+    ) -> tuple[Order, Decimal, Decimal]:
+        """Update order items and/or pickup_time. Returns (order, amount_due, credit_added)."""
+        order = await OrderService.get_order(db, order_id)
+        if not order:
+            raise ValueError("Order not found")
+        if order.user_id != user_id:
+            raise PermissionError("Not your order")
+        if order.status != OrderStatus.PENDING:
+            raise ValueError("Only pending orders can be modified")
+
+        amount_due = Decimal("0")
+        credit_added = Decimal("0")
+
+        if data.items is not None:
+            old_total = order.total_amount
+
+            # Look up product prices
+            product_ids = [item.product_id for item in data.items]
+            result = await db.execute(select(Product).where(Product.id.in_(product_ids)))
+            products = {p.id: p for p in result.scalars().all()}
+
+            # Delete old items
+            for item in order.items:
+                await db.delete(item)
+
+            # Create new items
+            new_total = Decimal("0")
+            new_items = []
+            for item in data.items:
+                product = products.get(item.product_id)
+                if not product:
+                    raise ValueError(f"Product {item.product_id} not found")
+                unit_price = product.price
+                new_total += unit_price * item.quantity
+                new_items.append(
+                    OrderItem(
+                        order_id=order_id,
+                        product_id=item.product_id,
+                        quantity=item.quantity,
+                        unit_price=unit_price,
+                        customizations=item.customizations,
+                    )
+                )
+
+            diff = new_total - old_total
+            if diff < 0:
+                # Refund difference as credit
+                credit_added = abs(diff)
+                user_result = await db.execute(select(User).where(User.id == user_id))
+                user = user_result.scalar_one_or_none()
+                if user:
+                    user.credit_balance += credit_added
+            elif diff > 0:
+                amount_due = diff
+
+            order.total_amount = new_total
+            for ni in new_items:
+                db.add(ni)
+
+        if data.pickup_time is not None:
+            order.pickup_time = data.pickup_time
+
+        await db.commit()
+        updated_order = await OrderService.get_order(db, order_id)
+        return updated_order, amount_due, credit_added

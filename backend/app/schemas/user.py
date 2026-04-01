@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -24,6 +25,7 @@ class UserResponse(BaseModel):
     role: str
     is_active: bool
     loyalty_points: int = 0
+    credit_balance: Decimal = Decimal("0")
     created_at: datetime
 
 

@@ -33,6 +33,11 @@ class Order(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan")
+    location: Mapped["Location"] = relationship(lazy="joined")
+
+    @property
+    def location_name(self) -> str | None:
+        return self.location.name if self.location else None
 
 
 class OrderItem(Base):

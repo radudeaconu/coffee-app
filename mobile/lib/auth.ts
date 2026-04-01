@@ -9,6 +9,7 @@ type User = {
   role: string;
   is_active: boolean;
   loyalty_points: number;
+  credit_balance: number;
   created_at: string;
 };
 

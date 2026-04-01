@@ -6,8 +6,9 @@ import {
   StyleSheet,
   ActivityIndicator,
   RefreshControl,
+  TouchableOpacity,
 } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import api from "../../lib/api";
 import { useTheme, ThemeColors, spacing, radii, cardShadow } from "../../lib/theme";
@@ -45,6 +46,7 @@ const STATUS_COLORS: Record<string, string> = {
 export default function OrdersScreen() {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const router = useRouter();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -109,7 +111,11 @@ export default function OrdersScreen() {
         </View>
       }
       renderItem={({ item }) => (
-        <View style={styles.card}>
+        <TouchableOpacity
+          style={styles.card}
+          activeOpacity={0.7}
+          onPress={() => router.push(`/order/${item.id}`)}
+        >
           <View style={styles.cardHeader}>
             <Text style={styles.date}>{formatDate(item.created_at)}</Text>
             <View
@@ -132,7 +138,7 @@ export default function OrdersScreen() {
           <Text style={styles.total}>
             Total: {Number(item.total_amount).toFixed(2)} lei
           </Text>
-        </View>
+        </TouchableOpacity>
       )}
     />
   );

@@ -56,6 +56,8 @@ function RootNavigator() {
         <Stack.Screen name="cart" options={{ title: "Cos" }} />
         <Stack.Screen name="checkout" options={{ title: "Checkout" }} />
         <Stack.Screen name="order-confirmation" options={{ headerShown: false }} />
+        <Stack.Screen name="order/[id]" options={{ title: "Detalii comanda" }} />
+        <Stack.Screen name="edit-order/[id]" options={{ title: "Modifica comanda" }} />
         <Stack.Screen name="agents/profile" options={{ title: "Profil Client" }} />
         <Stack.Screen name="agents/offers" options={{ title: "Oferte Dinamice" }} />
         <Stack.Screen name="agents/reactivation" options={{ title: "Anti-Churn" }} />
