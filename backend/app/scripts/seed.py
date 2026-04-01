@@ -1,13 +1,17 @@
-"""Seed the database with sample locations and products."""
+"""Seed the database with sample locations, products, and staff accounts."""
 
 import asyncio
+from datetime import date, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import get_password_hash
 from app.db.session import async_session_factory
 from app.models.location import Location
 from app.models.product import Product
+from app.models.staff_availability import StaffAvailability
+from app.models.user import User, UserRole
 
 LOCATIONS = [
     {
@@ -59,6 +63,56 @@ PRODUCTS = [
     {"name": "Mango Tango", "description": "Mango, pineapple, and coconut milk", "price": 5.50, "category": "smoothie", "image_url": "https://placehold.co/400x300/8B4585/white?text=Mango+Tango"},
 ]
 
+# Staff accounts distributed across 3 locations
+# Each tuple: (full_name, email, location_index)
+STAFF_ACCOUNTS = [
+    # Downtown Roastery (4 staff)
+    ("Ana Popescu", "ana.popescu@coffee.ro", 0),
+    ("Mihai Radu", "mihai.radu@coffee.ro", 0),
+    ("Elena Dinu", "elena.dinu@coffee.ro", 0),
+    ("Vlad Tudor", "vlad.tudor@coffee.ro", 0),
+    # University Cafe (3 staff)
+    ("Ioana Marin", "ioana.marin@coffee.ro", 1),
+    ("Andrei Popa", "andrei.popa@coffee.ro", 1),
+    ("Sofia Lungu", "sofia.lungu@coffee.ro", 1),
+    # Park Side Brew (3 staff)
+    ("Cristina Balan", "cristina.balan@coffee.ro", 2),
+    ("Dan Gheorghe", "dan.gheorghe@coffee.ro", 2),
+    ("Maria Stancu", "maria.stancu@coffee.ro", 2),
+]
+
+# Availability patterns: list of (day_of_week, start_hour, end_hour) per staff index
+# Varied patterns to make scheduling interesting
+AVAILABILITY_PATTERNS = [
+    # Ana - full time Mon-Fri mornings
+    [(0, 7, 15), (1, 7, 15), (2, 7, 15), (3, 7, 15), (4, 7, 15)],
+    # Mihai - afternoons + weekends
+    [(0, 12, 21), (1, 12, 21), (2, 12, 21), (5, 8, 22), (6, 8, 22)],
+    # Elena - part time Mon/Wed/Fri
+    [(0, 9, 17), (2, 9, 17), (4, 9, 17)],
+    # Vlad - evenings + Sat
+    [(1, 15, 21), (3, 15, 21), (4, 15, 21), (5, 10, 22)],
+    # Ioana - full time Mon-Fri
+    [(0, 7, 16), (1, 7, 16), (2, 7, 16), (3, 7, 16), (4, 7, 16)],
+    # Andrei - afternoons Mon-Thu + weekend
+    [(0, 13, 22), (1, 13, 22), (2, 13, 22), (3, 13, 22), (5, 8, 20), (6, 8, 20)],
+    # Sofia - mornings Mon-Wed + Sat
+    [(0, 7, 14), (1, 7, 14), (2, 7, 14), (5, 9, 18)],
+    # Cristina - full time Mon-Fri
+    [(0, 7, 16), (1, 7, 16), (2, 7, 16), (3, 7, 16), (4, 7, 16)],
+    # Dan - afternoons + weekends
+    [(1, 12, 20), (3, 12, 20), (4, 12, 20), (5, 9, 18), (6, 9, 18)],
+    # Maria - mornings Tue-Sat
+    [(1, 8, 15), (2, 8, 15), (3, 8, 15), (4, 8, 15), (5, 9, 18)],
+]
+
+STAFF_PASSWORD = "staff123456"
+
+
+def _get_current_monday() -> date:
+    today = date.today()
+    return today - timedelta(days=today.weekday())
+
 
 async def seed():
     async with async_session_factory() as db:
@@ -82,8 +136,45 @@ async def seed():
             prod_data["location_id"] = locations[0].id
             product = Product(**prod_data)
             db.add(product)
-        await db.commit()
+        await db.flush()
         print(f"Seeded {len(PRODUCTS)} products.")
+
+        # Seed staff accounts
+        hashed_pw = get_password_hash(STAFF_PASSWORD)
+        staff_users = []
+        for full_name, email, loc_idx in STAFF_ACCOUNTS:
+            user = User(
+                email=email,
+                hashed_password=hashed_pw,
+                full_name=full_name,
+                role=UserRole.STAFF,
+                location_id=locations[loc_idx].id,
+            )
+            db.add(user)
+            staff_users.append(user)
+        await db.flush()
+        print(f"Seeded {len(staff_users)} staff accounts.")
+
+        # Seed availability for current and next week
+        current_monday = _get_current_monday()
+        weeks = [current_monday, current_monday + timedelta(weeks=1)]
+
+        availability_count = 0
+        for i, user in enumerate(staff_users):
+            pattern = AVAILABILITY_PATTERNS[i]
+            for week_start in weeks:
+                for day, start_h, end_h in pattern:
+                    avail = StaffAvailability(
+                        user_id=user.id,
+                        day_of_week=day,
+                        start_time=time(start_h, 0),
+                        end_time=time(end_h, 0),
+                        week_start_date=week_start,
+                    )
+                    db.add(avail)
+                    availability_count += 1
+        await db.commit()
+        print(f"Seeded {availability_count} availability slots across {len(weeks)} weeks.")
 
 
 if __name__ == "__main__":

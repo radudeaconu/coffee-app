@@ -26,6 +26,7 @@ class UserResponse(BaseModel):
     is_active: bool
     loyalty_points: int = 0
     credit_balance: Decimal = Decimal("0")
+    location_id: uuid.UUID | None = None
     created_at: datetime
 
 
