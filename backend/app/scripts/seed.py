@@ -116,46 +116,63 @@ def _get_current_monday() -> date:
 
 async def seed():
     async with async_session_factory() as db:
-        # Check if already seeded
+        # --- Seed locations (idempotent) ---
+        result = await db.execute(select(Location).limit(1))
+        if result.scalar_one_or_none():
+            print("Locations already exist, loading them.")
+            result = await db.execute(select(Location).order_by(Location.name))
+            locations = list(result.scalars().all())
+        else:
+            locations = []
+            for loc_data in LOCATIONS:
+                loc = Location(**loc_data)
+                db.add(loc)
+                locations.append(loc)
+            await db.flush()
+            print(f"Seeded {len(locations)} locations.")
+
+        # --- Seed products (idempotent) ---
         result = await db.execute(select(Product).limit(1))
         if result.scalar_one_or_none():
-            print("Database already seeded, skipping.")
-            return
+            print("Products already exist, skipping.")
+        else:
+            for prod_data in PRODUCTS:
+                prod_data["location_id"] = locations[0].id
+                product = Product(**prod_data)
+                db.add(product)
+            await db.flush()
+            print(f"Seeded {len(PRODUCTS)} products.")
 
-        # Seed locations
-        locations = []
-        for loc_data in LOCATIONS:
-            loc = Location(**loc_data)
-            db.add(loc)
-            locations.append(loc)
-        await db.flush()
-        print(f"Seeded {len(locations)} locations.")
-
-        # Seed products (assign to first location by default)
-        for prod_data in PRODUCTS:
-            prod_data["location_id"] = locations[0].id
-            product = Product(**prod_data)
-            db.add(product)
-        await db.flush()
-        print(f"Seeded {len(PRODUCTS)} products.")
-
-        # Seed staff accounts
+        # --- Seed staff accounts (idempotent per email) ---
         hashed_pw = get_password_hash(STAFF_PASSWORD)
         staff_users = []
+        created_count = 0
         for full_name, email, loc_idx in STAFF_ACCOUNTS:
-            user = User(
-                email=email,
-                hashed_password=hashed_pw,
-                full_name=full_name,
-                role=UserRole.STAFF,
-                location_id=locations[loc_idx].id,
-            )
-            db.add(user)
-            staff_users.append(user)
+            result = await db.execute(select(User).where(User.email == email))
+            existing = result.scalar_one_or_none()
+            if existing:
+                staff_users.append(existing)
+                # Ensure location_id is set even for existing staff
+                if existing.location_id != locations[loc_idx].id:
+                    existing.location_id = locations[loc_idx].id
+            else:
+                user = User(
+                    email=email,
+                    hashed_password=hashed_pw,
+                    full_name=full_name,
+                    role=UserRole.STAFF,
+                    location_id=locations[loc_idx].id,
+                )
+                db.add(user)
+                staff_users.append(user)
+                created_count += 1
         await db.flush()
-        print(f"Seeded {len(staff_users)} staff accounts.")
+        if created_count:
+            print(f"Seeded {created_count} new staff accounts.")
+        else:
+            print("Staff accounts already exist, skipping.")
 
-        # Seed availability for current and next week
+        # --- Seed availability (idempotent — skip if user already has slots for that week) ---
         current_monday = _get_current_monday()
         weeks = [current_monday, current_monday + timedelta(weeks=1)]
 
@@ -163,6 +180,15 @@ async def seed():
         for i, user in enumerate(staff_users):
             pattern = AVAILABILITY_PATTERNS[i]
             for week_start in weeks:
+                # Check if availability already exists for this user+week
+                result = await db.execute(
+                    select(StaffAvailability).where(
+                        StaffAvailability.user_id == user.id,
+                        StaffAvailability.week_start_date == week_start,
+                    ).limit(1)
+                )
+                if result.scalar_one_or_none():
+                    continue
                 for day, start_h, end_h in pattern:
                     avail = StaffAvailability(
                         user_id=user.id,
@@ -174,7 +200,10 @@ async def seed():
                     db.add(avail)
                     availability_count += 1
         await db.commit()
-        print(f"Seeded {availability_count} availability slots across {len(weeks)} weeks.")
+        if availability_count:
+            print(f"Seeded {availability_count} availability slots across {len(weeks)} weeks.")
+        else:
+            print("Availability slots already exist, skipping.")
 
 
 if __name__ == "__main__":
