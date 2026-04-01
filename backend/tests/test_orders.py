@@ -238,12 +238,12 @@ async def test_update_order_not_owner_fails(client, customer_user, db_session, s
     assert resp.status_code == 403
 
 
-async def test_notifications_on_all_status_changes(client, customer_user, staff_user, sample_product, sample_location, mocker):
+async def test_notifications_on_all_status_changes(client, customer_user, staff_user, sample_product, sample_location, monkeypatch):
     """Verify notifications are sent on each status change."""
-    mock_notify = mocker.patch(
-        "app.api.v1.orders.NotificationService.notify_user",
-        return_value=True,
-    )
+    from unittest.mock import AsyncMock
+
+    mock_notify = AsyncMock(return_value=True)
+    monkeypatch.setattr("app.api.v1.orders.NotificationService.notify_user", mock_notify)
 
     # Create order
     create_resp = await client.post(
