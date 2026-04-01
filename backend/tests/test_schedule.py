@@ -356,3 +356,101 @@ async def test_cross_location_fallback(db_session):
     assert len(shifts) > 0
     assert all(s.is_cross_location for s in shifts)
     assert all(s.user_id == user.id for s in shifts)
+
+
+# --- Full integration test ---
+
+
+async def test_full_flow_generate_fetch_staff(client, owner_user, db_session):
+    """End-to-end: create location, staff, availability, generate, fetch as owner, fetch as staff."""
+    # 1. Create location
+    location = Location(
+        name="Integration Cafe", address="1 Int St", latitude=0.0, longitude=0.0,
+        opening_hours={"mon": "08:00-16:00"},
+    )
+    db_session.add(location)
+    await db_session.flush()
+
+    # 2. Create two staff and assign to location
+    staff_a = await _create_user(db_session, "integ_a@test.com", UserRole.STAFF, "Staff A")
+    staff_b = await _create_user(db_session, "integ_b@test.com", UserRole.STAFF, "Staff B")
+    staff_a.location_id = location.id
+    staff_b.location_id = location.id
+    await db_session.flush()
+
+    # 3. Set availability — staff_a morning, staff_b afternoon
+    week_start = date(2026, 4, 6)
+    db_session.add(StaffAvailability(
+        user_id=staff_a.id, day_of_week=0,
+        start_time=time(8, 0), end_time=time(12, 0), week_start_date=week_start,
+    ))
+    db_session.add(StaffAvailability(
+        user_id=staff_b.id, day_of_week=0,
+        start_time=time(12, 0), end_time=time(16, 0), week_start_date=week_start,
+    ))
+    await db_session.commit()
+
+    # 4. Generate schedule as owner
+    resp = await client.post(
+        "/api/v1/schedules/generate",
+        json={
+            "location_id": str(location.id),
+            "week_start_date": week_start.isoformat(),
+            "use_ai": False,
+        },
+        headers=_auth_headers(owner_user),
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["location_name"] == "Integration Cafe"
+    assert len(data["shifts"]) == 2  # One shift for each staff
+
+    # 5. Fetch as owner
+    resp = await client.get(
+        f"/api/v1/schedules/?location_id={location.id}&week_start_date={week_start.isoformat()}",
+        headers=_auth_headers(owner_user),
+    )
+    assert resp.status_code == 200
+    assert len(resp.json()["shifts"]) == 2
+
+    # 6. Fetch as staff_a — should see only own shift
+    resp = await client.get(
+        f"/api/v1/schedules/my-shifts?week_start_date={week_start.isoformat()}",
+        headers=_auth_headers(staff_a),
+    )
+    assert resp.status_code == 200
+    my_shifts = resp.json()
+    assert len(my_shifts) == 1
+    assert my_shifts[0]["staff_name"] == "Staff A"
+    assert my_shifts[0]["start_time"] == "08:00"
+
+    # 7. Fetch as staff_b — should see only own shift
+    resp = await client.get(
+        f"/api/v1/schedules/my-shifts?week_start_date={week_start.isoformat()}",
+        headers=_auth_headers(staff_b),
+    )
+    assert resp.status_code == 200
+    my_shifts = resp.json()
+    assert len(my_shifts) == 1
+    assert my_shifts[0]["staff_name"] == "Staff B"
+    assert my_shifts[0]["start_time"] == "12:00"
+
+
+async def test_staff_with_no_availability(db_session):
+    """Staff with no availability for the week should get no shifts."""
+    location = Location(
+        name="Quiet Cafe", address="Q St", latitude=0.0, longitude=0.0,
+        opening_hours={"mon": "08:00-16:00"},
+    )
+    db_session.add(location)
+    await db_session.flush()
+
+    user = await _create_user(db_session, "noavail@test.com", UserRole.STAFF, "No Avail")
+    user.location_id = location.id
+    await db_session.commit()
+
+    week_start = date(2026, 4, 6)
+    shifts = await ScheduleService.generate_schedule(
+        db_session, location.id, week_start, use_ai=False
+    )
+    assert len(shifts) == 0
