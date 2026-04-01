@@ -263,7 +263,6 @@ class ScheduleService:
                     week_start_date=week_start_date,
                 )
             except Exception:
-                # Fall back to deterministic
                 shift_dicts = []
 
         if not shift_dicts:
@@ -277,18 +276,37 @@ class ScheduleService:
                 cross_availability=cross_avail,
             )
 
-        # Persist shifts
-        created_shifts = []
+        # Persist shifts — if AI-generated data fails, fall back to deterministic
+        try:
+            created_shifts = await ScheduleService._persist_shifts(db, shift_dicts)
+        except Exception:
+            await db.rollback()
+            # Delete any partial data and retry with deterministic
+            await ScheduleService.delete_schedule(db, location_id, week_start_date)
+            shift_dicts = generate_deterministic_schedule(
+                location_id=location_id,
+                week_start_date=week_start_date,
+                opening_hours_by_day=opening_hours,
+                primary_staff=primary_staff,
+                primary_availability=primary_avail,
+                cross_staff=cross_staff,
+                cross_availability=cross_avail,
+            )
+            created_shifts = await ScheduleService._persist_shifts(db, shift_dicts)
+
+        return created_shifts
+
+    @staticmethod
+    async def _persist_shifts(db: AsyncSession, shift_dicts: list[dict]) -> list[GeneratedShift]:
+        created = []
         for sd in shift_dicts:
             shift = GeneratedShift(**sd)
             db.add(shift)
-            created_shifts.append(shift)
-
+            created.append(shift)
         await db.commit()
-        for s in created_shifts:
+        for s in created:
             await db.refresh(s)
-
-        return created_shifts
+        return created
 
     @staticmethod
     async def get_schedule_by_location(
