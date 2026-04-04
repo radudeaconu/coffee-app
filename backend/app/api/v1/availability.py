@@ -21,7 +21,7 @@ async def set_availability(
             detail="Only staff and owners can set availability",
         )
     records = await AvailabilityService.set_availability(db, current_user.id, data)
-    return records
+    return [AvailabilityResponse.from_orm_instance(r) for r in records]
 
 
 @router.get("/", response_model=list[AvailabilityResponse])
@@ -33,7 +33,7 @@ async def get_my_availability(
     records = await AvailabilityService.get_availability(
         db, current_user.id, week_start_date
     )
-    return records
+    return [AvailabilityResponse.from_orm_instance(r) for r in records]
 
 
 @router.get("/all", response_model=list[AvailabilityResponse])
@@ -48,4 +48,4 @@ async def get_all_availability(
             detail="Only owners can view all availability",
         )
     records = await AvailabilityService.get_all_availability(db, week_start_date)
-    return records
+    return [AvailabilityResponse.from_orm_instance(r) for r in records]

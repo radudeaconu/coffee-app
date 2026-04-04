@@ -213,6 +213,26 @@ class ScheduleService:
         return avail_map
 
     @staticmethod
+    async def _get_existing_shifts_map(
+        db: AsyncSession, user_ids: list[uuid.UUID], week_start_date: date
+    ) -> dict[uuid.UUID, dict[int, list[tuple[time, time]]]]:
+        """Build map of already-generated shifts for these users this week."""
+        if not user_ids:
+            return {}
+        result = await db.execute(
+            select(GeneratedShift).where(
+                GeneratedShift.user_id.in_(user_ids),
+                GeneratedShift.week_start_date == week_start_date,
+            )
+        )
+        shifts = result.scalars().all()
+
+        shift_map: dict[uuid.UUID, dict[int, list[tuple[time, time]]]] = defaultdict(lambda: defaultdict(list))
+        for s in shifts:
+            shift_map[s.user_id][s.day_of_week].append((s.start_time, s.end_time))
+        return shift_map
+
+    @staticmethod
     async def delete_schedule(db: AsyncSession, location_id: uuid.UUID, week_start_date: date) -> int:
         result = await db.execute(
             delete(GeneratedShift).where(
@@ -242,10 +262,31 @@ class ScheduleService:
         primary_ids = [u.id for u in primary_staff]
         primary_avail = await ScheduleService._get_availability_map(db, primary_ids, week_start_date)
 
-        # Cross-location staff for fallback
+        # Cross-location staff for fallback — exclude times they're already scheduled
         cross_staff = await ScheduleService._get_cross_location_staff(db, location_id)
         cross_ids = [u.id for u in cross_staff]
         cross_avail = await ScheduleService._get_availability_map(db, cross_ids, week_start_date)
+        existing_shifts = await ScheduleService._get_existing_shifts_map(db, cross_ids, week_start_date)
+
+        # Remove availability windows that overlap with existing shifts
+        for uid in list(cross_avail.keys()):
+            if uid not in existing_shifts:
+                continue
+            for day in list(cross_avail[uid].keys()):
+                if day not in existing_shifts[uid]:
+                    continue
+                busy_slots = existing_shifts[uid][day]
+                free_windows = cross_avail[uid][day]
+                filtered = []
+                for w_start, w_end in free_windows:
+                    # Check if any busy slot overlaps this window
+                    conflict = any(
+                        b_start < w_end and b_end > w_start
+                        for b_start, b_end in busy_slots
+                    )
+                    if not conflict:
+                        filtered.append((w_start, w_end))
+                cross_avail[uid][day] = filtered
 
         shift_dicts = []
 
