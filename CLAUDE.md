@@ -15,6 +15,16 @@ Dashboard (Next.js :3000) ─┤── Nginx (:80/:443) ── FastAPI (:8000) �
 
 Nginx routes `/api/*` → backend, `/` → dashboard. SSL via Let's Encrypt with auto-renewal.
 
+## Workflow după orice modificare de cod
+
+**OBLIGATORIU după fiecare modificare de cod** — indiferent de mărimea task-ului:
+
+1. **Testare** — Rulează `pytest -v` (backend) și `npx tsc --noEmit` (frontend) pentru a verifica că nu s-a stricat nimic.
+2. **Commit** — Creează un commit descriptiv imediat ce testele trec.
+3. **Push** — Fă push la `origin main` imediat după commit.
+
+Nu acumula modificări fără commit+push. Fiecare sesiune de lucru trebuie să se termine cu codul sincronizat pe remote.
+
 ## Workflow pentru taskuri mari
 
 Taskurile mari (feature-uri noi, redesign, refactoring) se abordează astfel:
@@ -22,8 +32,7 @@ Taskurile mari (feature-uri noi, redesign, refactoring) se abordează astfel:
 1. **Planificare** — Creează un plan detaliat cu faze/pași înainte de a scrie cod. Folosește agentul Plan sau modul plan. Identifică fișierele critice, dependențele între pași și ordinea corectă.
 2. **Implementare incrementală** — Lucrează pe faze mici, nu tot odată. Fiecare fază trebuie să fie funcțională independent.
 3. **Testare după fiecare pas** — Rulează `pytest -v` (backend) și `npx tsc --noEmit` (frontend) după fiecare fază pentru a verifica că nu s-a stricat nimic.
-4. **Commit după fiecare pas** — Creează un commit descriptiv imediat ce testele trec. Nu acumula mai multe faze într-un singur commit.
-5. **Push la final** — Push la remote după ce toate fazele sunt complete și testate, sau la cererea utilizatorului.
+4. **Commit + Push după fiecare pas** — Creează un commit descriptiv și fă push imediat ce testele trec. Nu acumula mai multe faze fără să sincronizezi cu remote-ul.
 
 ## Common Commands
 
