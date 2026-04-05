@@ -25,6 +25,23 @@ Nginx routes `/api/*` → backend, `/` → dashboard. SSL via Let's Encrypt with
 
 Nu acumula modificări fără commit+push. Fiecare sesiune de lucru trebuie să se termine cu codul sincronizat pe remote.
 
+## Revizuire cu Codex după cod complex
+
+**OBLIGATORIU pentru taskuri mari sau logică complexă** (agenți AI, scheduling, autentificare, validări, operații pe baza de date):
+
+După ce ai scris codul și testele trec, rulează Codex cu skill-ul `skill-codex:codex` pentru a verifica:
+- **Vulnerabilități de securitate** (injection, auth bypass, date exposure)
+- **Bug-uri logice subtile** (edge cases, race conditions, off-by-one)
+- **Îmbunătățiri de performanță** sau simplificări
+
+Comandă Codex în modul `read-only` (nu modifică codul, doar analizează):
+```
+model: gpt-5.3-codex, reasoning: high, sandbox: read-only
+prompt: "Review the following files for security vulnerabilities, logic bugs, and improvements: [lista fișierelor modificate]"
+```
+
+Aplică sugestiile relevante, apoi rulează din nou testele și fă commit+push.
+
 ## Workflow pentru taskuri mari
 
 Taskurile mari (feature-uri noi, redesign, refactoring) se abordează astfel:
@@ -32,7 +49,8 @@ Taskurile mari (feature-uri noi, redesign, refactoring) se abordează astfel:
 1. **Planificare** — Creează un plan detaliat cu faze/pași înainte de a scrie cod. Folosește agentul Plan sau modul plan. Identifică fișierele critice, dependențele între pași și ordinea corectă.
 2. **Implementare incrementală** — Lucrează pe faze mici, nu tot odată. Fiecare fază trebuie să fie funcțională independent.
 3. **Testare după fiecare pas** — Rulează `pytest -v` (backend) și `npx tsc --noEmit` (frontend) după fiecare fază pentru a verifica că nu s-a stricat nimic.
-4. **Commit + Push după fiecare pas** — Creează un commit descriptiv și fă push imediat ce testele trec. Nu acumula mai multe faze fără să sincronizezi cu remote-ul.
+4. **Revizuire Codex** — Pentru faze cu logică complexă, rulează Codex în read-only pentru securitate și bug-uri (vezi secțiunea de mai sus).
+5. **Commit + Push după fiecare pas** — Creează un commit descriptiv și fă push imediat ce testele trec. Nu acumula mai multe faze fără să sincronizezi cu remote-ul.
 
 ## Common Commands
 
