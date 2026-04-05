@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 _DAY_NAMES = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 
 MAX_WEEKLY_HOURS = 40.0
+MAX_DAILY_SHIFT_HOURS = 8   # Cap a single shift at 8h even if availability spans longer
 MIN_REST_MINUTES = 480  # 8 hours
 # Peak coverage windows: try to assign 2 staff per slot during these hour ranges
 _PEAK_HOURS: list[tuple[int, int]] = [(7, 12), (16, 20)]
@@ -121,6 +122,22 @@ def _staff_available_for_slot(
     return available
 
 
+def _clip_to_opening(
+    avail_start: time, avail_end: time, open_t: time, close_t: time
+) -> tuple[time, time] | None:
+    """Intersect an availability window with opening hours, capped at MAX_DAILY_SHIFT_HOURS.
+
+    Returns None if there is no overlap.
+    """
+    start_min = max(avail_start.hour * 60 + avail_start.minute, open_t.hour * 60 + open_t.minute)
+    end_min = min(avail_end.hour * 60 + avail_end.minute, close_t.hour * 60 + close_t.minute)
+    if start_min >= end_min:
+        return None
+    # Cap individual shift at MAX_DAILY_SHIFT_HOURS to avoid burning weekly budget on one day
+    end_min = min(end_min, start_min + MAX_DAILY_SHIFT_HOURS * 60)
+    return time(start_min // 60, start_min % 60), time(end_min // 60, end_min % 60)
+
+
 def generate_deterministic_schedule(
     location_id: uuid.UUID,
     week_start_date: date,
@@ -130,76 +147,68 @@ def generate_deterministic_schedule(
     cross_staff: list[User] | None = None,
     cross_availability: dict[uuid.UUID, dict[int, list[tuple[time, time]]]] | None = None,
 ) -> list[dict]:
-    """Generate shifts using coverage-based assignment with fair hour distribution.
+    """Generate shifts based on staff availability windows clipped to opening hours.
 
-    - Assigns 2 staff per slot during peak hours (07-12, 16-20) when available.
-    - Enforces max MAX_WEEKLY_HOURS per staff member.
-    - Enforces min MIN_REST_MINUTES rest between shifts on different days.
-    - Falls back to cross-location staff only when no primary staff can cover a slot.
+    Each staff member's availability window is intersected with the location's opening
+    hours to produce a shift. This avoids the fixed-slot alignment problem where a staff
+    member available 09:00-20:00 would fail to cover a fixed 08:00-12:00 slot.
 
-    Returns list of dicts ready to create GeneratedShift objects.
+    Constraints enforced:
+    - Max MAX_WEEKLY_HOURS per staff member per week.
+    - Min MIN_REST_MINUTES rest between shifts on different days.
+    - No overlapping shifts on the same day.
+    - Cross-location staff used only when primary staff have zero coverage on a day.
     """
     shifts: list[dict] = []
     hours_assigned: dict[uuid.UUID, float] = defaultdict(float)
     assigned_slots: dict[uuid.UUID, dict[int, list[tuple[time, time]]]] = defaultdict(lambda: defaultdict(list))
 
-    def _eligible(uid: uuid.UUID, avail_map: dict[uuid.UUID, list[tuple[time, time]]], s: time, e: time) -> bool:
-        slot_duration = (e.hour * 60 + e.minute - s.hour * 60 - s.minute) / 60
-        return (
-            uid in avail_map
-            and not _has_overlap(assigned_slots[uid][day], s, e)
-            and hours_assigned[uid] + slot_duration <= MAX_WEEKLY_HOURS
-            and _has_sufficient_rest(assigned_slots[uid], day, s)
-        )
+    def _try_assign(users: list[User], avail_map: dict[uuid.UUID, dict[int, list[tuple[time, time]]]], is_cross: bool) -> int:
+        """Assign shifts for all eligible users on this day. Returns count of shifts assigned."""
+        count = 0
+        # Collect (uid, shift_start, shift_end) for all valid windows
+        candidates: list[tuple[float, uuid.UUID, time, time]] = []
+        for user in users:
+            for a_start, a_end in avail_map.get(user.id, {}).get(day, []):
+                clipped = _clip_to_opening(a_start, a_end, open_t, close_t)
+                if clipped is None:
+                    continue
+                s, e = clipped
+                duration = (e.hour * 60 + e.minute - s.hour * 60 - s.minute) / 60
+                if hours_assigned[user.id] + duration > MAX_WEEKLY_HOURS:
+                    continue
+                if _has_overlap(assigned_slots[user.id][day], s, e):
+                    continue
+                if not _has_sufficient_rest(assigned_slots[user.id], day, s):
+                    continue
+                candidates.append((hours_assigned[user.id], user.id, s, e))
+        # Sort by least hours assigned for fair distribution
+        candidates.sort(key=lambda c: c[0])
+        for _, uid, s, e in candidates:
+            # Re-check overlap after earlier assignments in same batch
+            if _has_overlap(assigned_slots[uid][day], s, e):
+                continue
+            _record_shift(shifts, hours_assigned, assigned_slots, uid, location_id,
+                          week_start_date, day, s, e, is_cross=is_cross)
+            count += 1
+        return count
 
     for day in range(7):
         if day not in opening_hours_by_day:
             continue
 
         open_t, close_t = opening_hours_by_day[day]
-        slots = _generate_time_slots(open_t, close_t)
-        is_peak = {(s, e): _is_peak_slot(s, e) for s, e in slots}
 
-        for slot_start, slot_end in slots:
-            # Build availability maps for this day/slot
-            primary_avail: dict[uuid.UUID, list[tuple[time, time]]] = {
-                user.id: primary_availability.get(user.id, {}).get(day, [])
-                for user in primary_staff
-            }
-            available_primary = [
-                uid for uid in _staff_available_for_slot(primary_avail, slot_start, slot_end)
-                if _eligible(uid, primary_avail, slot_start, slot_end)
-            ]
-            available_primary.sort(key=lambda uid: hours_assigned[uid])
+        primary_count = _try_assign(primary_staff, primary_availability, is_cross=False)
 
-            # Target coverage: 2 during peak, 1 otherwise
-            target_coverage = 2 if is_peak[(slot_start, slot_end)] else 1
-            assigned_count = 0
-
-            for uid in available_primary[:target_coverage]:
-                _record_shift(shifts, hours_assigned, assigned_slots, uid, location_id,
-                              week_start_date, day, slot_start, slot_end, is_cross=False)
-                assigned_count += 1
-
-            # If slot has zero coverage, try cross-location staff
-            if assigned_count == 0 and cross_staff and cross_availability:
-                cross_avail: dict[uuid.UUID, list[tuple[time, time]]] = {
-                    user.id: cross_availability.get(user.id, {}).get(day, [])
-                    for user in cross_staff
-                }
-                available_cross = [
-                    uid for uid in _staff_available_for_slot(cross_avail, slot_start, slot_end)
-                    if _eligible(uid, cross_avail, slot_start, slot_end)
-                ]
-                if available_cross:
-                    available_cross.sort(key=lambda uid: hours_assigned[uid])
-                    _record_shift(shifts, hours_assigned, assigned_slots, available_cross[0], location_id,
-                                  week_start_date, day, slot_start, slot_end, is_cross=True)
-                else:
-                    logger.warning(
-                        "ScheduleService[deterministic]: no staff available for location=%s day=%d slot=%s-%s",
-                        location_id, day, slot_start, slot_end,
-                    )
+        # Use cross-location staff only if no primary staff were scheduled today
+        if primary_count == 0 and cross_staff and cross_availability:
+            cross_count = _try_assign(cross_staff, cross_availability, is_cross=True)
+            if cross_count == 0:
+                logger.warning(
+                    "ScheduleService[deterministic]: no staff available for location=%s day=%d",
+                    location_id, day,
+                )
 
     return shifts
 
