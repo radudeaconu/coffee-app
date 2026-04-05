@@ -306,6 +306,44 @@ class ScheduleService:
         return shift_map
 
     @staticmethod
+    async def diagnose_empty_schedule(
+        db: AsyncSession, location_id: uuid.UUID, week_start_date: date
+    ) -> str:
+        """Return a human-readable explanation for why schedule generation produced no shifts."""
+        location = await ScheduleService._get_location(db, location_id)
+        if not location:
+            return "Locația nu a fost găsită."
+
+        opening_hours = parse_opening_hours(location.opening_hours)
+        if not opening_hours:
+            return (
+                f"Locația '{location.name}' nu are program de funcționare (opening_hours) configurat. "
+                "Adaugă un program în Setări (ex: {\"mon-fri\": \"08:00-20:00\"})."
+            )
+
+        primary_staff = await ScheduleService._get_location_staff(db, location_id)
+        if not primary_staff:
+            return (
+                f"Locația '{location.name}' nu are angajați asignați. "
+                "Asignează angajați la această locație din pagina Setări."
+            )
+
+        primary_ids = [u.id for u in primary_staff]
+        avail = await ScheduleService._get_availability_map(db, primary_ids, week_start_date)
+        staff_with_avail = [uid for uid in primary_ids if avail.get(uid)]
+        if not staff_with_avail:
+            names = ", ".join(u.full_name for u in primary_staff)
+            return (
+                f"Niciun angajat din '{location.name}' nu are disponibilitate setată pentru săptămâna {week_start_date}. "
+                f"Angajați: {names}. Setează disponibilitatea din pagina 'Disponibilitate Staff' sau 'Turele Mele'."
+            )
+
+        return (
+            "Nu s-au putut genera ture: disponibilitatea angajaților nu acoperă niciun slot din programul locației. "
+            "Verifică că orele de disponibilitate se suprapun cu programul de funcționare."
+        )
+
+    @staticmethod
     async def delete_schedule(db: AsyncSession, location_id: uuid.UUID, week_start_date: date) -> int:
         result = await db.execute(
             delete(GeneratedShift).where(

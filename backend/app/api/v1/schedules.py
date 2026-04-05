@@ -32,6 +32,15 @@ async def generate_schedule(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
+    if not shifts:
+        diagnosis = await ScheduleService.diagnose_empty_schedule(
+            db, data.location_id, data.week_start_date
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=diagnosis,
+        )
+
     schedule = await ScheduleService.get_schedule_by_location(
         db, data.location_id, data.week_start_date
     )
