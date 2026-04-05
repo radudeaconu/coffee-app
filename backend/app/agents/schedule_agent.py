@@ -13,27 +13,42 @@ logger = logging.getLogger(__name__)
 
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
-SYSTEM_PROMPT = """You are a shift scheduling assistant for a coffee shop chain.
+MAX_WEEKLY_HOURS = 40
+MIN_REST_HOURS = 8
+
+SYSTEM_PROMPT = f"""You are a shift scheduling assistant for a coffee shop chain.
 Generate an optimal weekly staff schedule given the constraints below.
 
-RULES:
-1. Every time slot during opening hours MUST have at least one staff member assigned.
-2. Distribute hours fairly across staff members.
-3. Only assign a staff member to a time slot if their availability covers it entirely.
-4. Cross-location staff (from other locations) should ONLY be used as a LAST RESORT when no primary staff can cover a slot.
-5. Prefer assigning fewer, longer shifts over many short ones when possible.
-6. A staff member should not be assigned overlapping shifts on the same day.
-7. day_of_week must be an integer 0–6 (0=Monday, 6=Sunday).
-8. start_time and end_time must be in "HH:MM" format (24-hour).
+HARD RULES (must never be violated):
+1. Every hour during opening hours MUST have at least one staff member on shift.
+2. Only assign a staff member if their availability fully covers the shift (start-to-end).
+3. No staff member may work more than {MAX_WEEKLY_HOURS} hours in a week.
+4. No staff member may have less than {MIN_REST_HOURS} hours of rest between the end of one shift and the start of the next (across any days).
+5. A staff member must NOT have overlapping shifts on the same day.
+6. day_of_week is an integer 0–6 (0=Monday, 6=Sunday).
+7. start_time and end_time must be in "HH:MM" 24-hour format.
 
-Respond with ONLY a JSON array. Each element:
-{
+SOFT RULES (optimize for these):
+8. Aim for 2 staff members during peak hours (07:00–12:00 and 16:00–20:00) when staff are available.
+9. Prefer fewer, longer shifts (e.g. one 8-hour shift) over many short ones.
+10. Distribute total weekly hours fairly across all staff.
+11. Cross-location staff (marked as such) MUST only be used as a last resort when NO primary staff member can cover a slot.
+
+OUTPUT FORMAT:
+Respond with ONLY a valid JSON array, no markdown, no explanation. Each element:
+{{
   "user_id": "<uuid>",
   "day_of_week": <0-6>,
   "start_time": "HH:MM",
   "end_time": "HH:MM",
-  "is_cross_location": <true/false>
-}
+  "is_cross_location": <true|false>
+}}
+
+Example:
+[
+  {{"user_id": "abc-123", "day_of_week": 0, "start_time": "08:00", "end_time": "16:00", "is_cross_location": false}},
+  {{"user_id": "def-456", "day_of_week": 0, "start_time": "12:00", "end_time": "20:00", "is_cross_location": false}}
+]
 """
 
 
@@ -46,19 +61,19 @@ def _format_availability(
     for user in staff:
         avails = availability.get(user.id, {})
         if not avails:
-            lines.append(f"  - {user.full_name} ({user.id}): No availability")
+            lines.append(f"  - {user.full_name} (id={user.id}): No availability this week — DO NOT schedule")
             continue
         parts = []
         for day in sorted(avails.keys()):
             windows = avails[day]
             for s, e in windows:
                 parts.append(f"{DAY_NAMES[day]} {s.strftime('%H:%M')}-{e.strftime('%H:%M')}")
-        lines.append(f"  - {user.full_name} ({user.id}): {', '.join(parts)}")
+        lines.append(f"  - {user.full_name} (id={user.id}): {', '.join(parts)}")
     return "\n".join(lines)
 
 
 def _format_opening_hours(opening_hours_by_day: dict[int, tuple[time, time]]) -> str:
-    lines = ["Opening hours:"]
+    lines = ["Opening hours (coverage required for every hour in these windows):"]
     for day in sorted(opening_hours_by_day.keys()):
         s, e = opening_hours_by_day[day]
         lines.append(f"  {DAY_NAMES[day]}: {s.strftime('%H:%M')} - {e.strftime('%H:%M')}")
@@ -69,11 +84,9 @@ def _parse_ai_response(content: str) -> list[dict]:
     """Parse JSON from AI response, stripping markdown fences if present."""
     content = content.strip()
     if content.startswith("```"):
-        # Remove opening fence line (e.g. "```json")
         first_newline = content.find("\n")
         if first_newline != -1:
             content = content[first_newline + 1:]
-        # Remove closing fence
         content = content.rsplit("```", 1)[0]
     return json.loads(content.strip())
 
@@ -86,11 +99,15 @@ def _validate_shifts(
 ) -> list[dict]:
     """Validate and convert raw AI shift dicts into typed shift dicts.
 
-    Skips shifts with invalid user IDs, out-of-range day_of_week, or bad time formats.
-    Also deduplicates (same user + day + start_time).
+    Enforces: valid user IDs, day range, time format, start < end, no duplicates,
+    max weekly hours, and minimum rest between shifts.
     """
-    shifts = []
+    shifts: list[dict] = []
     seen: set[tuple[uuid.UUID, int, time]] = set()
+    # Track cumulative hours and last end time per user per day for rest checks
+    weekly_hours: dict[uuid.UUID, float] = {}
+    # {user_id: {day: end_time}} — last shift end time per user per day
+    last_end: dict[uuid.UUID, dict[int, time]] = {}
 
     for rs in raw_shifts:
         try:
@@ -121,21 +138,62 @@ def _validate_shifts(
             logger.warning("ScheduleAgent: skipping shift where start >= end: %s", rs)
             continue
 
-        dedup_key = (user_id, day, start)
-        if dedup_key in seen:
-            logger.warning("ScheduleAgent: skipping duplicate shift for user %s day %d at %s", user_id, day, start)
-            continue
-        seen.add(dedup_key)
+        duration_h = (end.hour * 60 + end.minute - start.hour * 60 - start.minute) / 60
 
-        shifts.append({
-            "user_id": user_id,
-            "location_id": location_id,
-            "week_start_date": week_start_date,
-            "day_of_week": day,
-            "start_time": start,
-            "end_time": end,
-            "is_cross_location": bool(rs.get("is_cross_location", False)),
-        })
+        # Check max weekly hours
+        current_hours = weekly_hours.get(user_id, 0.0)
+        if current_hours + duration_h > MAX_WEEKLY_HOURS:
+            logger.warning(
+                "ScheduleAgent: skipping shift for user %s — would exceed %dh/week (current=%.1f, new=%.1f)",
+                user_id, MAX_WEEKLY_HOURS, current_hours, duration_h,
+            )
+            continue
+
+        # Check minimum rest between shifts across days
+        user_last = last_end.get(user_id, {})
+        for prev_day, prev_end in user_last.items():
+            day_diff = day - prev_day
+            if day_diff <= 0:
+                continue
+            # Gap in hours from prev shift end to this shift start, across day_diff days
+            gap_minutes = (
+                day_diff * 24 * 60
+                - (prev_end.hour * 60 + prev_end.minute)
+                + (start.hour * 60 + start.minute)
+            )
+            if gap_minutes < MIN_REST_HOURS * 60:
+                logger.warning(
+                    "ScheduleAgent: skipping shift for user %s day %d — only %.1fh rest after day %d shift",
+                    user_id, day, gap_minutes / 60, prev_day,
+                )
+                break
+        else:
+            # Deduplication check
+            dedup_key = (user_id, day, start)
+            if dedup_key in seen:
+                logger.warning(
+                    "ScheduleAgent: skipping duplicate shift for user %s day %d at %s", user_id, day, start
+                )
+                continue
+            seen.add(dedup_key)
+
+            # Record and accept
+            weekly_hours[user_id] = current_hours + duration_h
+            if user_id not in last_end:
+                last_end[user_id] = {}
+            # Keep latest end time for the day
+            if day not in last_end[user_id] or end > last_end[user_id][day]:
+                last_end[user_id][day] = end
+
+            shifts.append({
+                "user_id": user_id,
+                "location_id": location_id,
+                "week_start_date": week_start_date,
+                "day_of_week": day,
+                "start_time": start,
+                "end_time": end,
+                "is_cross_location": bool(rs.get("is_cross_location", False)),
+            })
 
     return shifts
 
@@ -166,12 +224,17 @@ class ScheduleAgent:
             api_key=settings.OPENAI_API_KEY,
         )
 
+        staff_count = len(primary_staff) + len(cross_staff)
         user_message = (
             f"Location: {location.name}\n"
-            f"Week starting: {week_start_date.isoformat()}\n\n"
+            f"Week starting: {week_start_date.isoformat()}\n"
+            f"Total available staff this week: {staff_count} "
+            f"({len(primary_staff)} primary, {len(cross_staff)} cross-location)\n\n"
             f"{_format_opening_hours(opening_hours_by_day)}\n"
             f"{_format_availability(primary_staff, primary_availability, 'Primary staff (preferred)')}\n"
-            f"{_format_availability(cross_staff, cross_availability, 'Cross-location staff (last resort only)')}\n"
+            f"{_format_availability(cross_staff, cross_availability, 'Cross-location staff (last resort only)')}\n\n"
+            f"Constraints reminder: max {MAX_WEEKLY_HOURS}h/week per person, "
+            f"min {MIN_REST_HOURS}h rest between shifts on different days."
         )
 
         response = await llm.ainvoke([

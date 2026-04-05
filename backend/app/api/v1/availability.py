@@ -1,3 +1,4 @@
+import uuid
 from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -48,4 +49,20 @@ async def get_all_availability(
             detail="Only owners can view all availability",
         )
     records = await AvailabilityService.get_all_availability(db, week_start_date)
+    return [AvailabilityResponse.from_orm_instance(r) for r in records]
+
+
+@router.post("/staff/{user_id}", response_model=list[AvailabilityResponse])
+async def set_staff_availability(
+    user_id: uuid.UUID,
+    data: AvailabilityCreate,
+    db: DbSession,
+    current_user: CurrentUser,
+):
+    if current_user.role != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only owners can edit staff availability",
+        )
+    records = await AvailabilityService.set_availability(db, user_id, data)
     return [AvailabilityResponse.from_orm_instance(r) for r in records]
