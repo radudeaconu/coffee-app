@@ -1,12 +1,15 @@
 """AI-powered schedule generation using LangChain + OpenAI."""
 
 import json
+import logging
 import uuid
 from datetime import date, time
 
 from app.core.config import settings
 from app.models.location import Location
 from app.models.user import User
+
+logger = logging.getLogger(__name__)
 
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -20,6 +23,8 @@ RULES:
 4. Cross-location staff (from other locations) should ONLY be used as a LAST RESORT when no primary staff can cover a slot.
 5. Prefer assigning fewer, longer shifts over many short ones when possible.
 6. A staff member should not be assigned overlapping shifts on the same day.
+7. day_of_week must be an integer 0–6 (0=Monday, 6=Sunday).
+8. start_time and end_time must be in "HH:MM" format (24-hour).
 
 Respond with ONLY a JSON array. Each element:
 {
@@ -60,6 +65,81 @@ def _format_opening_hours(opening_hours_by_day: dict[int, tuple[time, time]]) ->
     return "\n".join(lines)
 
 
+def _parse_ai_response(content: str) -> list[dict]:
+    """Parse JSON from AI response, stripping markdown fences if present."""
+    content = content.strip()
+    if content.startswith("```"):
+        # Remove opening fence line (e.g. "```json")
+        first_newline = content.find("\n")
+        if first_newline != -1:
+            content = content[first_newline + 1:]
+        # Remove closing fence
+        content = content.rsplit("```", 1)[0]
+    return json.loads(content.strip())
+
+
+def _validate_shifts(
+    raw_shifts: list[dict],
+    known_user_ids: set[uuid.UUID],
+    location_id: uuid.UUID,
+    week_start_date: date,
+) -> list[dict]:
+    """Validate and convert raw AI shift dicts into typed shift dicts.
+
+    Skips shifts with invalid user IDs, out-of-range day_of_week, or bad time formats.
+    Also deduplicates (same user + day + start_time).
+    """
+    shifts = []
+    seen: set[tuple[uuid.UUID, int, time]] = set()
+
+    for rs in raw_shifts:
+        try:
+            user_id = uuid.UUID(str(rs["user_id"]))
+        except (ValueError, KeyError):
+            logger.warning("ScheduleAgent: skipping shift with invalid user_id: %s", rs.get("user_id"))
+            continue
+
+        if user_id not in known_user_ids:
+            logger.warning("ScheduleAgent: skipping shift for unknown user %s", user_id)
+            continue
+
+        day = rs.get("day_of_week")
+        if not isinstance(day, int) or not 0 <= day <= 6:
+            logger.warning("ScheduleAgent: skipping shift with invalid day_of_week: %s", day)
+            continue
+
+        try:
+            sh, sm = map(int, rs["start_time"].split(":"))
+            eh, em = map(int, rs["end_time"].split(":"))
+            start = time(sh, sm)
+            end = time(eh, em)
+        except (KeyError, ValueError):
+            logger.warning("ScheduleAgent: skipping shift with invalid times: %s", rs)
+            continue
+
+        if start >= end:
+            logger.warning("ScheduleAgent: skipping shift where start >= end: %s", rs)
+            continue
+
+        dedup_key = (user_id, day, start)
+        if dedup_key in seen:
+            logger.warning("ScheduleAgent: skipping duplicate shift for user %s day %d at %s", user_id, day, start)
+            continue
+        seen.add(dedup_key)
+
+        shifts.append({
+            "user_id": user_id,
+            "location_id": location_id,
+            "week_start_date": week_start_date,
+            "day_of_week": day,
+            "start_time": start,
+            "end_time": end,
+            "is_cross_location": bool(rs.get("is_cross_location", False)),
+        })
+
+    return shifts
+
+
 class ScheduleAgent:
     """Generates optimal staff schedules using OpenAI."""
 
@@ -75,6 +155,7 @@ class ScheduleAgent:
     ) -> list[dict]:
         """Call OpenAI to generate an optimal schedule. Returns list of shift dicts."""
         if not settings.OPENAI_API_KEY:
+            logger.info("ScheduleAgent: no OPENAI_API_KEY configured, skipping AI generation")
             return []
 
         from langchain_openai import ChatOpenAI
@@ -98,28 +179,15 @@ class ScheduleAgent:
             {"role": "user", "content": user_message},
         ])
 
-        # Parse JSON from response
-        content = response.content.strip()
-        # Strip markdown code fences if present
-        if content.startswith("```"):
-            content = content.split("\n", 1)[1]
-            content = content.rsplit("```", 1)[0]
+        raw_shifts = _parse_ai_response(response.content)
 
-        raw_shifts = json.loads(content)
+        all_staff = primary_staff + cross_staff
+        known_ids = {u.id for u in all_staff}
 
-        # Convert to shift dicts
-        shifts = []
-        for rs in raw_shifts:
-            sh, sm = map(int, rs["start_time"].split(":"))
-            eh, em = map(int, rs["end_time"].split(":"))
-            shifts.append({
-                "user_id": uuid.UUID(rs["user_id"]),
-                "location_id": location.id,
-                "week_start_date": week_start_date,
-                "day_of_week": rs["day_of_week"],
-                "start_time": time(sh, sm),
-                "end_time": time(eh, em),
-                "is_cross_location": rs.get("is_cross_location", False),
-            })
-
+        shifts = _validate_shifts(raw_shifts, known_ids, location.id, week_start_date)
+        logger.info(
+            "ScheduleAgent: generated %d valid shifts out of %d returned by AI",
+            len(shifts),
+            len(raw_shifts),
+        )
         return shifts

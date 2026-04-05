@@ -39,7 +39,12 @@ function formatDateRo(d: Date): string {
   return d.toLocaleDateString("ro-RO", { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** Build time slots from shifts: find min/max time, create hourly-ish grid */
+function timeToMinutes(t: string): number {
+  const [h, m] = t.split(":").map(Number);
+  return h * 60 + m;
+}
+
+/** Build time slots from shifts: collect all unique boundary times and create consecutive pairs */
 function buildTimeSlots(shifts: GeneratedShift[]): string[] {
   if (shifts.length === 0) return [];
 
@@ -48,8 +53,7 @@ function buildTimeSlots(shifts: GeneratedShift[]): string[] {
     times.add(s.start_time);
     times.add(s.end_time);
   }
-  const sorted = Array.from(times).sort();
-  // Create slot labels from consecutive pairs
+  const sorted = Array.from(times).sort((a, b) => timeToMinutes(a) - timeToMinutes(b));
   const slots: string[] = [];
   for (let i = 0; i < sorted.length - 1; i++) {
     slots.push(`${sorted[i]}-${sorted[i + 1]}`);
@@ -66,9 +70,18 @@ function getStaffForSlot(
 ): GeneratedShift[] {
   return shifts.filter((s) => {
     if (s.day_of_week !== dayIndex) return false;
-    // Shift overlaps slot if shift.start < slotEnd && shift.end > slotStart
     return s.start_time < slotEnd && s.end_time > slotStart;
   });
+}
+
+/** Calculate total hours per staff member */
+function calcStaffHours(shifts: GeneratedShift[]): Record<string, number> {
+  const hours: Record<string, number> = {};
+  for (const s of shifts) {
+    const duration = (timeToMinutes(s.end_time) - timeToMinutes(s.start_time)) / 60;
+    hours[s.staff_name] = (hours[s.staff_name] ?? 0) + duration;
+  }
+  return hours;
 }
 
 export default function TurePage() {
@@ -78,10 +91,10 @@ export default function TurePage() {
   const [schedule, setSchedule] = useState<WeekSchedule | null>(null);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [useAi, setUseAi] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Fetch locations
   useEffect(() => {
     api.get("/locations/").then((res) => {
       setLocations(res.data);
@@ -91,7 +104,6 @@ export default function TurePage() {
     });
   }, []);
 
-  // Fetch schedule when location or week changes
   const fetchSchedule = useCallback(async () => {
     if (!selectedLocationId) return;
     setLoading(true);
@@ -104,8 +116,21 @@ export default function TurePage() {
         },
       });
       setSchedule(res.data);
-    } catch {
-      setSchedule({ location_id: selectedLocationId, location_name: "", week_start_date: formatDate(weekStart), shifts: [], generated_at: null });
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 404 || status === undefined) {
+        // No schedule yet — show empty state
+        setSchedule({
+          location_id: selectedLocationId,
+          location_name: "",
+          week_start_date: formatDate(weekStart),
+          shifts: [],
+          generated_at: null,
+        });
+      } else {
+        const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+        setError(detail || "Eroare la incarcarea programului");
+      }
     } finally {
       setLoading(false);
     }
@@ -115,7 +140,6 @@ export default function TurePage() {
     fetchSchedule();
   }, [fetchSchedule]);
 
-  // Generate schedule
   const handleGenerate = async () => {
     if (!selectedLocationId) return;
     setGenerating(true);
@@ -125,21 +149,21 @@ export default function TurePage() {
       await api.post("/schedules/generate", {
         location_id: selectedLocationId,
         week_start_date: formatDate(weekStart),
-        use_ai: true,
+        use_ai: useAi,
       });
-      setSuccess("Program generat cu succes!");
-      setTimeout(() => setSuccess(null), 3000);
-      // Fetch the generated schedule
+      setSuccess(`Program generat cu succes (${useAi ? "AI" : "determinist"})!`);
+      setTimeout(() => setSuccess(null), 4000);
       await fetchSchedule();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || "Eroare la generare";
+      const msg =
+        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
+        "Eroare la generare";
       setError(msg);
     } finally {
       setGenerating(false);
     }
   };
 
-  // Week navigation
   const prevWeek = () => {
     const d = new Date(weekStart);
     d.setDate(d.getDate() - 7);
@@ -151,7 +175,6 @@ export default function TurePage() {
     setWeekStart(d);
   };
 
-  // Build unique staff list and color map
   const staffColorMap = useMemo(() => {
     if (!schedule) return {};
     const names = Array.from(new Set(schedule.shifts.map((s) => s.staff_name))).sort();
@@ -166,6 +189,10 @@ export default function TurePage() {
     return schedule ? buildTimeSlots(schedule.shifts) : [];
   }, [schedule]);
 
+  const staffHours = useMemo(() => {
+    return schedule ? calcStaffHours(schedule.shifts) : {};
+  }, [schedule]);
+
   const weekEndDate = new Date(weekStart);
   weekEndDate.setDate(weekEndDate.getDate() + 6);
 
@@ -176,21 +203,46 @@ export default function TurePage() {
           <h1 className="text-2xl font-bold text-coffee-900">Planificare Ture</h1>
           <p className="mt-1 text-sm text-coffee-400">Program saptamanal optimizat per locatie</p>
         </div>
-        <button
-          onClick={handleGenerate}
-          disabled={generating || !selectedLocationId}
-          className="rounded-xl bg-coffee-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-coffee-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-        >
-          {generating ? (
-            <span className="flex items-center gap-2">
-              <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-              </svg>
-              Se genereaza...
-            </span>
-          ) : "Genereaza program"}
-        </button>
+        <div className="flex items-center gap-3">
+          {/* AI / Deterministic toggle */}
+          <label className="flex items-center gap-2 cursor-pointer select-none">
+            <span className="text-xs font-medium text-coffee-500">Determinist</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={useAi}
+              onClick={() => setUseAi((v) => !v)}
+              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none ${
+                useAi ? "bg-coffee-700" : "bg-coffee-300"
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                  useAi ? "translate-x-4.5" : "translate-x-0.5"
+                }`}
+              />
+            </button>
+            <span className="text-xs font-medium text-coffee-500">AI</span>
+          </label>
+
+          <button
+            onClick={handleGenerate}
+            disabled={generating || !selectedLocationId}
+            className="rounded-xl bg-coffee-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-coffee-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            {generating ? (
+              <span className="flex items-center gap-2">
+                <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+                Se genereaza...
+              </span>
+            ) : (
+              `Genereaza program${useAi ? " (AI)" : ""}`
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Controls: location dropdown + week nav */}
@@ -233,12 +285,15 @@ export default function TurePage() {
         </div>
       )}
 
-      {/* Legend */}
+      {/* Staff legend + hours summary */}
       {schedule && schedule.shifts.length > 0 && (
         <div className="mt-4 flex flex-wrap gap-2">
           {Object.entries(staffColorMap).map(([name, color]) => (
             <span key={name} className={`rounded-full px-3 py-1 text-xs font-semibold ${color}`}>
               {name}
+              {staffHours[name] != null && (
+                <span className="ml-1.5 opacity-70">{staffHours[name].toFixed(1)}h</span>
+              )}
             </span>
           ))}
           <span className="rounded-full px-3 py-1 text-xs font-semibold bg-red-100 text-red-700 border border-dashed border-red-300">
@@ -268,7 +323,9 @@ export default function TurePage() {
             </thead>
             <tbody className="divide-y divide-coffee-50">
               {timeSlots.map((slot) => {
-                const [slotStart, slotEnd] = slot.split("-");
+                const dashIdx = slot.lastIndexOf("-");
+                const slotStart = slot.slice(0, dashIdx);
+                const slotEnd = slot.slice(dashIdx + 1);
                 return (
                   <tr key={slot} className="hover:bg-coffee-50/30 transition-colors">
                     <td className="px-4 py-3 text-sm font-medium text-coffee-600">{slot}</td>

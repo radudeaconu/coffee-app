@@ -1,18 +1,19 @@
 """Service for generating and retrieving staff schedules."""
 
+import logging
 import uuid
-from datetime import date, time, datetime, timezone
 from collections import defaultdict
+from datetime import date, time
 
-from sqlalchemy import select, delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.models.generated_shift import GeneratedShift
 from app.models.location import Location
 from app.models.staff_availability import StaffAvailability
 from app.models.user import User, UserRole
 
+logger = logging.getLogger(__name__)
 
 # Map day-range keys in opening_hours to day indices
 _DAY_NAMES = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
@@ -25,8 +26,11 @@ def parse_opening_hours(opening_hours: dict | None) -> dict[int, tuple[time, tim
 
     result: dict[int, tuple[time, time]] = {}
     for key, value in opening_hours.items():
-        # Parse time range
-        start_str, end_str = value.split("-")
+        # Parse time range — value is "HH:MM-HH:MM"
+        colon_pos = value.index(":")
+        dash_pos = value.index("-", colon_pos)
+        start_str = value[:dash_pos]
+        end_str = value[dash_pos + 1:]
         sh, sm = map(int, start_str.split(":"))
         eh, em = map(int, end_str.split(":"))
         t_start = time(sh, sm)
@@ -51,23 +55,19 @@ def parse_opening_hours(opening_hours: dict | None) -> dict[int, tuple[time, tim
 def _generate_time_slots(open_time: time, close_time: time, slot_hours: int = 4) -> list[tuple[time, time]]:
     """Split an opening window into slots of slot_hours length."""
     slots = []
-    current_h = open_time.hour
-    current_m = open_time.minute
-    end_h = close_time.hour
-    end_m = close_time.minute
+    current_minutes = open_time.hour * 60 + open_time.minute
+    end_minutes = close_time.hour * 60 + close_time.minute
 
-    while current_h < end_h or (current_h == end_h and current_m < end_m):
-        next_h = current_h + slot_hours
-        next_m = current_m
-        if next_h > end_h or (next_h == end_h and next_m > end_m):
-            next_h = end_h
-            next_m = end_m
+    while current_minutes < end_minutes:
+        next_minutes = min(current_minutes + slot_hours * 60, end_minutes)
         # Skip tiny leftover slots (less than 1 hour)
-        if next_h - current_h < 1 and next_m == current_m:
+        if next_minutes - current_minutes < 60:
             break
-        slots.append((time(current_h, current_m), time(next_h, next_m)))
-        current_h = next_h
-        current_m = next_m
+        slots.append((
+            time(current_minutes // 60, current_minutes % 60),
+            time(next_minutes // 60, next_minutes % 60),
+        ))
+        current_minutes = next_minutes
 
     return slots
 
@@ -103,6 +103,8 @@ def generate_deterministic_schedule(
     shifts = []
     # Track hours assigned to each staff for fair distribution
     hours_assigned: dict[uuid.UUID, float] = defaultdict(float)
+    # Track shifts per user per day to avoid overlaps
+    assigned_slots: dict[uuid.UUID, dict[int, list[tuple[time, time]]]] = defaultdict(lambda: defaultdict(list))
 
     for day in range(7):
         if day not in opening_hours_by_day:
@@ -112,53 +114,69 @@ def generate_deterministic_schedule(
         slots = _generate_time_slots(open_t, close_t)
 
         for slot_start, slot_end in slots:
-            # Find primary staff available for this slot
-            primary_avail = {}
+            # Find primary staff available for this slot (not already assigned overlapping shift)
+            primary_avail: dict[uuid.UUID, list[tuple[time, time]]] = {}
             for user in primary_staff:
                 day_avails = primary_availability.get(user.id, {}).get(day, [])
                 primary_avail[user.id] = day_avails
 
-            available_primary = _staff_available_for_slot(primary_avail, slot_start, slot_end)
+            available_primary = [
+                uid for uid in _staff_available_for_slot(primary_avail, slot_start, slot_end)
+                if not _has_overlap(assigned_slots[uid][day], slot_start, slot_end)
+            ]
 
             if available_primary:
-                # Sort by hours assigned (least first) for fairness
                 available_primary.sort(key=lambda uid: hours_assigned[uid])
                 chosen = available_primary[0]
-                slot_duration = (slot_end.hour + slot_end.minute / 60) - (slot_start.hour + slot_start.minute / 60)
-                hours_assigned[chosen] += slot_duration
-                shifts.append({
-                    "user_id": chosen,
-                    "location_id": location_id,
-                    "week_start_date": week_start_date,
-                    "day_of_week": day,
-                    "start_time": slot_start,
-                    "end_time": slot_end,
-                    "is_cross_location": False,
-                })
+                _record_shift(shifts, hours_assigned, assigned_slots, chosen, location_id,
+                              week_start_date, day, slot_start, slot_end, is_cross=False)
             elif cross_staff and cross_availability:
-                # Last resort: cross-location staff
-                cross_avail = {}
+                cross_avail: dict[uuid.UUID, list[tuple[time, time]]] = {}
                 for user in cross_staff:
                     day_avails = cross_availability.get(user.id, {}).get(day, [])
                     cross_avail[user.id] = day_avails
 
-                available_cross = _staff_available_for_slot(cross_avail, slot_start, slot_end)
+                available_cross = [
+                    uid for uid in _staff_available_for_slot(cross_avail, slot_start, slot_end)
+                    if not _has_overlap(assigned_slots[uid][day], slot_start, slot_end)
+                ]
                 if available_cross:
                     available_cross.sort(key=lambda uid: hours_assigned[uid])
                     chosen = available_cross[0]
-                    slot_duration = (slot_end.hour + slot_end.minute / 60) - (slot_start.hour + slot_start.minute / 60)
-                    hours_assigned[chosen] += slot_duration
-                    shifts.append({
-                        "user_id": chosen,
-                        "location_id": location_id,
-                        "week_start_date": week_start_date,
-                        "day_of_week": day,
-                        "start_time": slot_start,
-                        "end_time": slot_end,
-                        "is_cross_location": True,
-                    })
+                    _record_shift(shifts, hours_assigned, assigned_slots, chosen, location_id,
+                                  week_start_date, day, slot_start, slot_end, is_cross=True)
 
     return shifts
+
+
+def _has_overlap(existing: list[tuple[time, time]], start: time, end: time) -> bool:
+    return any(e_start < end and e_end > start for e_start, e_end in existing)
+
+
+def _record_shift(
+    shifts: list[dict],
+    hours_assigned: dict[uuid.UUID, float],
+    assigned_slots: dict[uuid.UUID, dict[int, list[tuple[time, time]]]],
+    user_id: uuid.UUID,
+    location_id: uuid.UUID,
+    week_start_date: date,
+    day: int,
+    start: time,
+    end: time,
+    is_cross: bool,
+) -> None:
+    duration = (end.hour * 60 + end.minute - start.hour * 60 - start.minute) / 60
+    hours_assigned[user_id] += duration
+    assigned_slots[user_id][day].append((start, end))
+    shifts.append({
+        "user_id": user_id,
+        "location_id": location_id,
+        "week_start_date": week_start_date,
+        "day_of_week": day,
+        "start_time": start,
+        "end_time": end,
+        "is_cross_location": is_cross,
+    })
 
 
 class ScheduleService:
@@ -276,19 +294,13 @@ class ScheduleService:
                 if day not in existing_shifts[uid]:
                     continue
                 busy_slots = existing_shifts[uid][day]
-                free_windows = cross_avail[uid][day]
-                filtered = []
-                for w_start, w_end in free_windows:
-                    # Check if any busy slot overlaps this window
-                    conflict = any(
-                        b_start < w_end and b_end > w_start
-                        for b_start, b_end in busy_slots
-                    )
-                    if not conflict:
-                        filtered.append((w_start, w_end))
-                cross_avail[uid][day] = filtered
+                cross_avail[uid][day] = [
+                    (w_start, w_end)
+                    for w_start, w_end in cross_avail[uid][day]
+                    if not any(b_start < w_end and b_end > w_start for b_start, b_end in busy_slots)
+                ]
 
-        shift_dicts = []
+        shift_dicts: list[dict] = []
 
         if use_ai:
             try:
@@ -304,6 +316,11 @@ class ScheduleService:
                     week_start_date=week_start_date,
                 )
             except Exception:
+                logger.exception(
+                    "ScheduleService: AI generation failed for location %s week %s, falling back to deterministic",
+                    location_id,
+                    week_start_date,
+                )
                 shift_dicts = []
 
         if not shift_dicts:
@@ -317,12 +334,16 @@ class ScheduleService:
                 cross_availability=cross_avail,
             )
 
-        # Persist shifts — if AI-generated data fails, fall back to deterministic
+        # Persist shifts — if data fails integrity check, fall back to deterministic
         try:
             created_shifts = await ScheduleService._persist_shifts(db, shift_dicts)
         except Exception:
+            logger.exception(
+                "ScheduleService: failed to persist AI shifts for location %s week %s, retrying with deterministic",
+                location_id,
+                week_start_date,
+            )
             await db.rollback()
-            # Delete any partial data and retry with deterministic
             await ScheduleService.delete_schedule(db, location_id, week_start_date)
             shift_dicts = generate_deterministic_schedule(
                 location_id=location_id,
