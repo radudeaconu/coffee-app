@@ -1,0 +1,29 @@
+import uuid
+from typing import Any, Optional, Union
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class ProductInfo(BaseModel):
+    id: str
+    name: str
+    price: Union[str, float, int]
+    category: str
+    image_url: Optional[str] = None
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1)
+
+
+class ChatResponse(BaseModel):
+    conversation_id: str
+    message: str
+    suggested_replies: Optional[list[str]] = None
+    products: Optional[list[ProductInfo]] = None
+    order_created: Optional[dict] = None
+
+    @field_validator("conversation_id", mode="before")
+    @classmethod
+    def coerce_conversation_id(cls, v: Any) -> str:
+        return str(v)
