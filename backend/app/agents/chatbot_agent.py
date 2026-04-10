@@ -45,20 +45,17 @@ def _evict_old_conversations() -> None:
         logger.debug("ChatbotAgent: evicted conversation for user %s", uid)
 
 
-def _get_or_create_memory(user_id_str: str) -> Any:
-    """Get or create a ConversationBufferWindowMemory for the given user."""
-    from langchain.memory import ConversationBufferWindowMemory
-
+def _get_or_create_history(user_id_str: str) -> list:
+    """Get or create a message history list for the given user."""
     _evict_old_conversations()
     now = datetime.now(timezone.utc)
 
     if user_id_str not in _conversations:
-        memory = ConversationBufferWindowMemory(k=20, return_messages=True, memory_key="chat_history")
-        _conversations[user_id_str] = {"memory": memory, "last_accessed": now}
+        _conversations[user_id_str] = {"messages": [], "last_accessed": now}
     else:
         _conversations[user_id_str]["last_accessed"] = now
 
-    return _conversations[user_id_str]["memory"]
+    return _conversations[user_id_str]["messages"]
 
 
 def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
@@ -235,8 +232,7 @@ class ChatbotAgent:
                 suggested_replies=None,
             )
 
-        from langchain.agents import AgentExecutor, create_tool_calling_agent
-        from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
         from langchain_openai import ChatOpenAI
 
         llm = ChatOpenAI(
@@ -246,33 +242,46 @@ class ChatbotAgent:
         )
 
         uid = user_id if isinstance(user_id, uuid.UUID) else uuid.UUID(user_id_str)
-        tools = _build_tools(db, uid)
+        lc_tools = _build_tools(db, uid)
+        tool_map = {t.name: t for t in lc_tools}
+        llm_with_tools = llm.bind_tools(lc_tools)
 
-        prompt = ChatPromptTemplate.from_messages([
-            ("system", SYSTEM_PROMPT),
-            MessagesPlaceholder(variable_name="chat_history"),
-            ("human", "{input}"),
-            MessagesPlaceholder(variable_name="agent_scratchpad"),
-        ])
+        history = _get_or_create_history(user_id_str)
 
-        agent = create_tool_calling_agent(llm, tools, prompt)
-        executor = AgentExecutor(agent=agent, tools=tools, verbose=False, max_iterations=5)
+        # Build message list: system + history (last 20) + new user message
+        messages = (
+            [SystemMessage(content=SYSTEM_PROMPT)]
+            + history[-20:]
+            + [HumanMessage(content=message)]
+        )
 
-        memory = _get_or_create_memory(user_id_str)
-        chat_history = memory.chat_memory.messages
-
+        output = "Imi pare rau, a aparut o eroare. Va rog incercati din nou."
         try:
-            result = await executor.ainvoke(
-                {"input": message, "chat_history": chat_history}
-            )
-            output = result.get("output", "")
-        except Exception as e:
-            logger.exception("ChatbotAgent: agent execution error")
-            output = "Imi pare rau, a aparut o eroare. Va rog incercati din nou."
+            for _ in range(5):  # max tool-calling iterations
+                response = await llm_with_tools.ainvoke(messages)
+                messages.append(response)
 
-        # Update memory
-        memory.chat_memory.add_user_message(message)
-        memory.chat_memory.add_ai_message(output)
+                if not getattr(response, "tool_calls", None):
+                    output = response.content
+                    break
+
+                # Execute each tool call
+                for tc in response.tool_calls:
+                    tool = tool_map.get(tc["name"])
+                    if tool:
+                        try:
+                            result = await tool.ainvoke(tc["args"])
+                        except Exception as tool_err:
+                            result = f"Eroare la tool {tc['name']}: {tool_err}"
+                        messages.append(
+                            ToolMessage(content=str(result), tool_call_id=tc["id"])
+                        )
+        except Exception:
+            logger.exception("ChatbotAgent: agent execution error")
+
+        # Persist new turns to history
+        history.append(HumanMessage(content=message))
+        history.append(AIMessage(content=output))
 
         # Extract order info if order was placed
         order_created = _extract_order_created(output)
