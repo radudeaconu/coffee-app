@@ -1,6 +1,5 @@
 """Conversational chatbot agent using LangChain tool-calling."""
 
-import asyncio
 import json
 import logging
 import re
@@ -60,17 +59,16 @@ def _get_or_create_history(user_id_str: str) -> list:
 
 def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
     """Build LangChain tools with closures capturing db and user_id."""
-    from langchain.tools import StructuredTool
-    from pydantic import BaseModel
-    from pydantic import Field as PydanticField
+    from langchain_core.tools import tool
 
     from app.schemas.order import OrderCreate, OrderItemCreate
     from app.services.location_service import LocationService
     from app.services.menu_service import MenuService
     from app.services.order_service import OrderService
 
-    # --- get_menu ---
-    async def _get_menu_async(category: str = "") -> str:
+    @tool
+    async def get_menu(category: str = "") -> str:
+        """Get available menu items. Optionally filter by category (coffee, tea, food, etc.)."""
         products = await MenuService.list_products(db, category=category or None)
         if not products:
             return "Nu am gasit produse disponibile."
@@ -79,25 +77,14 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
             for p in products
         )
 
-    class GetMenuInput(BaseModel):
-        category: str = PydanticField(default="", description="Category to filter by (coffee, tea, food, etc.)")
-
-    get_menu_tool = StructuredTool.from_function(
-        func=lambda category="": asyncio.get_event_loop().run_until_complete(_get_menu_async(category)),
-        coroutine=_get_menu_async,
-        name="get_menu",
-        description="Get available menu items. Optionally filter by category (coffee, tea, food, etc.).",
-        args_schema=GetMenuInput,
-    )
-
-    # --- get_order_history ---
-    async def _get_order_history_async() -> str:
+    @tool
+    async def get_order_history() -> str:
+        """Get the customer's recent order history for personalized recommendations."""
         orders = await OrderService.get_orders(db, user_id)
         if not orders:
             return "Nu ai comenzi anterioare."
-        recent = orders[:10]
         lines = []
-        for order in recent:
+        for order in orders[:10]:
             items_desc = ", ".join(
                 f"{item.quantity}x {item.product.name if item.product else item.product_id}"
                 for item in order.items
@@ -108,19 +95,9 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
             )
         return "\n".join(lines)
 
-    class GetOrderHistoryInput(BaseModel):
-        pass
-
-    get_order_history_tool = StructuredTool.from_function(
-        func=lambda: asyncio.get_event_loop().run_until_complete(_get_order_history_async()),
-        coroutine=_get_order_history_async,
-        name="get_order_history",
-        description="Get the customer's recent order history for personalized recommendations.",
-        args_schema=GetOrderHistoryInput,
-    )
-
-    # --- get_locations ---
-    async def _get_locations_async() -> str:
+    @tool
+    async def get_locations() -> str:
+        """Get available coffee shop locations where orders can be picked up."""
         locations = await LocationService.list_locations(db)
         if not locations:
             return "Nu exista locatii disponibile momentan."
@@ -129,19 +106,9 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
             for loc in locations
         )
 
-    class GetLocationsInput(BaseModel):
-        pass
-
-    get_locations_tool = StructuredTool.from_function(
-        func=lambda: asyncio.get_event_loop().run_until_complete(_get_locations_async()),
-        coroutine=_get_locations_async,
-        name="get_locations",
-        description="Get available coffee shop locations where orders can be picked up.",
-        args_schema=GetLocationsInput,
-    )
-
-    # --- place_order ---
-    async def _place_order_async(location_id: str, items_json: str) -> str:
+    @tool
+    async def place_order(location_id: str, items_json: str) -> str:
+        """Place an order. items_json is a JSON array like [{"product_id": "uuid", "quantity": 1}]"""
         try:
             items_data = json.loads(items_json)
             items = [
@@ -151,11 +118,10 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
                 )
                 for item in items_data
             ]
-            order_data = OrderCreate(
-                location_id=uuid.UUID(location_id),
-                items=items,
+            order = await OrderService.create_order(
+                db, user_id,
+                OrderCreate(location_id=uuid.UUID(location_id), items=items),
             )
-            order = await OrderService.create_order(db, user_id, order_data)
             return (
                 f"Comanda a fost plasata cu succes! "
                 f"Nr. comanda: {order.id}, Total: {order.total_amount} lei"
@@ -168,24 +134,7 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
             logger.exception("ChatbotAgent: error placing order")
             return f"A aparut o eroare la plasarea comenzii: {e}"
 
-    class PlaceOrderInput(BaseModel):
-        location_id: str = PydanticField(description="UUID of the pickup location")
-        items_json: str = PydanticField(
-            description='JSON array of items, e.g. [{"product_id": "uuid", "quantity": 1}]'
-        )
-
-    place_order_tool = StructuredTool.from_function(
-        func=lambda location_id, items_json: asyncio.get_event_loop().run_until_complete(
-            _place_order_async(location_id, items_json)
-        ),
-        coroutine=_place_order_async,
-        name="place_order",
-        description="Place an order. items_json is a JSON array like "
-                    '[{"product_id": "uuid", "quantity": 1}]',
-        args_schema=PlaceOrderInput,
-    )
-
-    return [get_menu_tool, get_order_history_tool, get_locations_tool, place_order_tool]
+    return [get_menu, get_order_history, get_locations, place_order]
 
 
 def _extract_order_created(output: str) -> Optional[dict]:
