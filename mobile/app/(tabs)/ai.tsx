@@ -1,97 +1,203 @@
-import { useMemo } from "react";
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from "react-native";
-import { useRouter } from "expo-router";
+import React, { useMemo, useRef, useState } from "react";
+import {
+  View,
+  Text,
+  FlatList,
+  TextInput,
+  TouchableOpacity,
+  SafeAreaView,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useTheme, ThemeColors, spacing, radii, cardShadow } from "../../lib/theme";
-
-type AgentCard = {
-  id: string;
-  route: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  name: string;
-  description: string;
-  category: string;
-};
-
-const AGENTS: AgentCard[] = [
-  { id: "1", route: "/agents/profile", icon: "person-circle-outline", name: "Profil Client", description: "Segment comportamental, preferinte si scor risc churn", category: "Fidelizare" },
-  { id: "2", route: "/agents/offers", icon: "gift-outline", name: "Oferte Dinamice", description: "Oferte personalizate bazate pe profilul si comportamentul tau", category: "Fidelizare" },
-  { id: "3", route: "/agents/reactivation", icon: "heart-outline", name: "Anti-Churn", description: "Detectare si reactivare clienti inactivi cu oferte speciale", category: "Fidelizare" },
-  { id: "4", route: "/agents/inventory", icon: "cube-outline", name: "Inventar Predictiv", description: "Predictii consum si comenzi automate stocuri", category: "Operational" },
-  { id: "5", route: "/agents/shifts", icon: "calendar-outline", name: "Planificare Ture", description: "Program optimizat baristi pe baza volumului previzionat", category: "Operational" },
-  { id: "6", route: "/agents/pricing", icon: "trending-up-outline", name: "Preturi Dinamice", description: "Happy Hour automat si promotii contextuale in timp real", category: "Operational" },
-];
+import { useTheme, ThemeColors, spacing, radii } from "../../lib/theme";
+import { useChat } from "../../lib/use-chat";
+import { ChatMessage } from "../../lib/chat-types";
+import ChatBubble from "../../components/chat/ChatBubble";
+import TypingIndicator from "../../components/chat/TypingIndicator";
+import QuickReplyChips from "../../components/chat/QuickReplyChips";
 
 export default function AIScreen() {
-  const router = useRouter();
   const { colors, isDark } = useTheme();
-  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { messages, isLoading, suggestedReplies, sendMessage, clearChat } = useChat();
+  const [inputText, setInputText] = useState("");
+  const inputRef = useRef<TextInput>(null);
 
-  const fidelizare = AGENTS.filter((a) => a.category === "Fidelizare");
-  const operational = AGENTS.filter((a) => a.category === "Operational");
+  function handleSend() {
+    const text = inputText.trim();
+    if (!text || isLoading) return;
+    setInputText("");
+    sendMessage(text);
+  }
 
-  function renderSection(title: string, agents: AgentCard[]) {
+  function handleQuickReply(reply: string) {
+    setInputText("");
+    sendMessage(reply);
+  }
+
+  function handleProductSelect(productName: string) {
+    sendMessage(`Vreau să adaug ${productName} în coș`);
+  }
+
+  function renderItem({ item }: { item: ChatMessage }) {
     return (
-      <>
-        <Text style={styles.sectionTitle}>{title}</Text>
-        {agents.map((agent) => (
-          <TouchableOpacity
-            key={agent.id}
-            style={styles.card}
-            onPress={() => router.push(agent.route as any)}
-          >
-            <View style={styles.cardIcon}>
-              <Ionicons name={agent.icon} size={26} color={colors.primary} />
-            </View>
-            <View style={styles.cardBody}>
-              <Text style={styles.cardName}>{agent.name}</Text>
-              <Text style={styles.cardDesc}>{agent.description}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
-          </TouchableOpacity>
-        ))}
-      </>
+      <ChatBubble
+        message={item}
+        colors={colors}
+        isDark={isDark}
+        onProductSelect={handleProductSelect}
+      />
     );
   }
 
+  const reversedMessages = useMemo(() => [...messages].reverse(), [messages]);
+
   return (
-    <ScrollView style={styles.container}>
-      <Text style={styles.title}>Agenti AI</Text>
-      <Text style={styles.subtitle}>
-        6 agenti inteligenti care optimizeaza experienta ta
-      </Text>
-      {renderSection("Fidelizare clienti", fidelizare)}
-      {renderSection("Eficienta operationala", operational)}
-    </ScrollView>
+    <SafeAreaView style={styles.safeArea}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
+      >
+        <View style={styles.flex}>
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.headerLeft}>
+              <Ionicons name="sparkles" size={20} color={colors.primary} />
+              <Text style={styles.headerTitle}>Barista AI</Text>
+            </View>
+            <TouchableOpacity onPress={clearChat} activeOpacity={0.7}>
+              <Text style={styles.clearText}>Șterge</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Divider */}
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+          {/* Messages */}
+          <FlatList
+            style={styles.flex}
+            data={reversedMessages}
+            keyExtractor={(item) => item.id}
+            renderItem={renderItem}
+            inverted
+            contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          />
+
+          {/* Typing Indicator */}
+          {isLoading && <TypingIndicator />}
+
+          {/* Quick Reply Chips */}
+          {suggestedReplies.length > 0 && !isLoading && (
+            <QuickReplyChips
+              replies={suggestedReplies}
+              onPress={handleQuickReply}
+              colors={colors}
+            />
+          )}
+
+          {/* Input Bar */}
+          <View style={[styles.inputBar, { borderTopColor: colors.border }]}>
+            <TextInput
+              ref={inputRef}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBackground,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+              value={inputText}
+              onChangeText={setInputText}
+              placeholder="Scrie un mesaj..."
+              placeholderTextColor={colors.textMuted}
+              multiline
+              returnKeyType="send"
+              onSubmitEditing={handleSend}
+              blurOnSubmit={false}
+              editable={!isLoading}
+            />
+            <TouchableOpacity
+              style={styles.sendButton}
+              onPress={handleSend}
+              disabled={!inputText.trim() || isLoading}
+              activeOpacity={0.7}
+            >
+              <Ionicons
+                name="send"
+                size={22}
+                color={!inputText.trim() || isLoading ? colors.textMuted : colors.primary}
+              />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
-function createStyles(colors: ThemeColors, isDark: boolean) {
+function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.background, padding: spacing.lg },
-    title: { fontSize: 28, fontWeight: "bold", color: colors.text, marginTop: spacing.md },
-    subtitle: { fontSize: 15, color: colors.textSecondary, marginTop: spacing.xs, marginBottom: spacing.lg },
-    sectionTitle: { fontSize: 18, fontWeight: "600", color: colors.primary, marginBottom: 12, marginTop: spacing.sm },
-    card: {
+    safeArea: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    flex: {
+      flex: 1,
+    },
+    header: {
       flexDirection: "row",
       alignItems: "center",
-      backgroundColor: colors.surfaceAlt,
-      borderRadius: radii.lg,
-      padding: spacing.md,
-      marginBottom: 10,
-      ...cardShadow(isDark),
+      justifyContent: "space-between",
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
     },
-    cardIcon: {
-      width: 48,
-      height: 48,
-      borderRadius: radii.md,
-      backgroundColor: colors.surface,
+    headerLeft: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+    },
+    headerTitle: {
+      fontSize: 18,
+      fontWeight: "bold",
+      color: colors.text,
+    },
+    clearText: {
+      fontSize: 14,
+      color: colors.textMuted,
+    },
+    divider: {
+      height: 1,
+    },
+    listContent: {
+      paddingVertical: spacing.sm,
+    },
+    inputBar: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      padding: spacing.sm,
+      borderTopWidth: 1,
+      gap: spacing.sm,
+    },
+    input: {
+      flex: 1,
+      borderWidth: 1,
+      borderRadius: radii.xl,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 10,
+      fontSize: 15,
+      lineHeight: 20,
+      maxHeight: 100,
+    },
+    sendButton: {
+      padding: spacing.sm,
       justifyContent: "center",
       alignItems: "center",
-      marginRight: 14,
     },
-    cardBody: { flex: 1 },
-    cardName: { fontSize: 16, fontWeight: "600", color: colors.text, marginBottom: 3 },
-    cardDesc: { fontSize: 13, color: colors.textSecondary, lineHeight: 18 },
   });
 }
