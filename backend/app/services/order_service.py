@@ -113,7 +113,14 @@ class OrderService:
 
         await db.commit()
         await db.refresh(order)
-        return await OrderService.get_order(db, order_id)
+        refreshed = await OrderService.get_order(db, order_id)
+
+        # Trigger async profile update after order completion (non-blocking)
+        if OrderStatus(status) == OrderStatus.COMPLETED and refreshed:
+            from app.services.agent_orchestrator import on_order_completed
+            await on_order_completed(db, refreshed.user_id)
+
+        return refreshed
 
     @staticmethod
     async def update_order(

@@ -402,13 +402,40 @@ class ScheduleService:
                     if not any(b_start < w_end and b_end > w_start for b_start, b_end in busy_slots)
                 ]
 
+        # Load demand heatmap for data-driven peak hour awareness (Faza 2 integration)
+        demand_peak_hours: list[tuple[int, int]] = _PEAK_HOURS
+        try:
+            from app.agents.demand_forecast_agent import DemandForecastAgent
+            forecast_agent = DemandForecastAgent()
+            heatmap = await forecast_agent.get_demand_heatmap(db, location_id, week_start_date)
+            if heatmap:
+                demand_peak_hours = forecast_agent.compute_peak_hours(heatmap)
+                logger.info(
+                    "ScheduleService: using data-driven peak hours for location %s: %s",
+                    location_id, demand_peak_hours,
+                )
+        except Exception:
+            logger.debug("ScheduleService: could not load demand heatmap, using default peak hours")
+
         shift_dicts: list[dict] = []
 
-        if use_ai:
+        # Deterministic-first: always run deterministic, use LLM only to enhance if requested
+        shift_dicts = generate_deterministic_schedule(
+            location_id=location_id,
+            week_start_date=week_start_date,
+            opening_hours_by_day=opening_hours,
+            primary_staff=primary_staff,
+            primary_availability=primary_avail,
+            cross_staff=cross_staff,
+            cross_availability=cross_avail,
+        )
+
+        if use_ai and not shift_dicts:
+            # Only call LLM when deterministic found nothing (e.g. complex constraints)
             try:
                 from app.agents.schedule_agent import ScheduleAgent
                 agent = ScheduleAgent()
-                shift_dicts = await agent.generate(
+                ai_shifts = await agent.generate(
                     location=location,
                     opening_hours_by_day=opening_hours,
                     primary_staff=primary_staff,
@@ -417,24 +444,18 @@ class ScheduleService:
                     cross_availability=cross_avail,
                     week_start_date=week_start_date,
                 )
+                if ai_shifts:
+                    shift_dicts = ai_shifts
+                    logger.info(
+                        "ScheduleService: LLM provided %d shifts for location %s week %s",
+                        len(ai_shifts), location_id, week_start_date,
+                    )
             except Exception:
                 logger.exception(
-                    "ScheduleService: AI generation failed for location %s week %s, falling back to deterministic",
+                    "ScheduleService: AI generation failed for location %s week %s",
                     location_id,
                     week_start_date,
                 )
-                shift_dicts = []
-
-        if not shift_dicts:
-            shift_dicts = generate_deterministic_schedule(
-                location_id=location_id,
-                week_start_date=week_start_date,
-                opening_hours_by_day=opening_hours,
-                primary_staff=primary_staff,
-                primary_availability=primary_avail,
-                cross_staff=cross_staff,
-                cross_availability=cross_avail,
-            )
 
         # Persist shifts — if data fails integrity check, fall back to deterministic
         try:

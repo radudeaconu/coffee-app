@@ -1,124 +1,216 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import api from "@/lib/api";
+import { Location } from "@/lib/types";
 import StatCard from "@/components/stat-card";
 
-const MOCK_INVENTORY = [
-  { name: "Boabe Espresso", current: 4.2, max: 10, unit: "kg", daysLeft: 5, status: "ok" as const },
-  { name: "Lapte Ovas", current: 5, max: 20, unit: "L", daysLeft: 2, status: "critic" as const },
-  { name: "Sirop Vanilie", current: 2.1, max: 3, unit: "L", daysLeft: 8, status: "ok" as const },
-  { name: "Croissante", current: 24, max: 100, unit: "buc", daysLeft: 1, status: "critic" as const },
-  { name: "Lapte Integral", current: 12, max: 25, unit: "L", daysLeft: 4, status: "scazut" as const },
-  { name: "Ciocolata Calda", current: 3.5, max: 5, unit: "kg", daysLeft: 7, status: "ok" as const },
-  { name: "Paharele 300ml", current: 150, max: 500, unit: "buc", daysLeft: 3, status: "scazut" as const },
-  { name: "Zahar Brun", current: 8, max: 10, unit: "kg", daysLeft: 12, status: "ok" as const },
-];
+interface HeatmapRow {
+  hour_slot: number;
+  predicted_quantity: number;
+  confidence: number;
+}
 
-const AUTO_ORDERS = [
-  { product: "Lapte Ovas", quantity: "+15 L", urgency: "urgent" },
-  { product: "Croissante", quantity: "+80 buc", urgency: "urgent" },
-  { product: "Boabe Espresso", quantity: "+3 kg", urgency: "normal" },
-  { product: "Paharele 300ml", quantity: "+200 buc", urgency: "normal" },
-];
+interface HappyHourSuggestion {
+  start_hour: string;
+  end_hour: string;
+  avg_predicted_quantity: number;
+  suggested_discount_percent: number;
+  reason: string;
+}
 
-const statusColors = {
-  ok: "text-emerald-600 bg-emerald-50",
-  scazut: "text-amber-600 bg-amber-50",
-  critic: "text-red-600 bg-red-50",
-};
+interface DemandHeatmap {
+  location_id: string;
+  target_date: string;
+  heatmap: Record<string, number>;
+  peak_hours: [number, number][];
+}
 
-const statusLabels = { ok: "OK", scazut: "Scazut", critic: "Critic" };
-
-const barColors = {
-  ok: "bg-emerald-500",
-  scazut: "bg-amber-500",
-  critic: "bg-red-500",
-};
+interface HappyHourResponse {
+  location_id: string;
+  target_date: string;
+  suggestions: HappyHourSuggestion[];
+}
 
 export default function InventarPage() {
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [selectedLocation, setSelectedLocation] = useState<string>("");
+  const [heatmap, setHeatmap] = useState<DemandHeatmap | null>(null);
+  const [happyHour, setHappyHour] = useState<HappyHourResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.get("/locations/").then(({ data }) => {
+      setLocations(data);
+      if (data.length > 0) setSelectedLocation(data[0].id);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!selectedLocation) return;
+    setLoading(true);
+    setError(null);
+    const today = new Date().toISOString().split("T")[0];
+    Promise.all([
+      api.get("/forecasts/demand", { params: { location_id: selectedLocation, target_date: today } }),
+      api.get("/forecasts/happy-hour", { params: { location_id: selectedLocation, target_date: today } }),
+    ])
+      .then(([hmRes, hhRes]) => {
+        setHeatmap(hmRes.data);
+        setHappyHour(hhRes.data);
+      })
+      .catch(() => setError("Nu s-au putut încărca datele de prognoză. Rulați refresh pentru a genera previziuni."))
+      .finally(() => setLoading(false));
+  }, [selectedLocation]);
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    try {
+      await api.post("/forecasts/refresh");
+      // Reload after refresh
+      if (selectedLocation) {
+        const today = new Date().toISOString().split("T")[0];
+        const [hmRes, hhRes] = await Promise.all([
+          api.get("/forecasts/demand", { params: { location_id: selectedLocation, target_date: today } }),
+          api.get("/forecasts/happy-hour", { params: { location_id: selectedLocation, target_date: today } }),
+        ]);
+        setHeatmap(hmRes.data);
+        setHappyHour(hhRes.data);
+        setError(null);
+      }
+    } catch {
+      setError("Eroare la refresh prognoze.");
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  const heatmapEntries = heatmap
+    ? Object.entries(heatmap.heatmap)
+        .map(([h, qty]) => ({ hour: Number(h), qty }))
+        .sort((a, b) => a.hour - b.hour)
+    : [];
+
+  const maxQty = heatmapEntries.length > 0 ? Math.max(...heatmapEntries.map(e => e.qty)) : 1;
+  const peakHoursSet = new Set(
+    (heatmap?.peak_hours ?? []).flatMap(([s, e]) => Array.from({ length: e - s }, (_, i) => s + i))
+  );
+
+  const totalPredicted = heatmapEntries.reduce((s, e) => s + e.qty, 0);
+  const peakCount = heatmapEntries.filter(e => peakHoursSet.has(e.hour)).length;
+
   return (
     <div>
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <h1 className="text-2xl font-bold text-coffee-900">Inventar Predictiv</h1>
-          <p className="mt-1 text-sm text-coffee-400">Agent AI pentru gestionarea stocurilor</p>
+          <p className="mt-1 text-sm text-coffee-400">Prognoza cererii pe baza istoricului de comenzi</p>
         </div>
-        <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700">Demo — Date simulate</span>
+        <div className="flex items-center gap-3">
+          <select
+            value={selectedLocation}
+            onChange={(e) => setSelectedLocation(e.target.value)}
+            className="rounded-lg border border-coffee-200 bg-white px-3 py-2 text-sm text-coffee-900 focus:outline-none focus:ring-2 focus:ring-coffee-500"
+          >
+            {locations.map((l) => (
+              <option key={l.id} value={l.id}>{l.name}</option>
+            ))}
+          </select>
+          <button
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="cursor-pointer rounded-lg bg-coffee-600 px-4 py-2 text-sm font-semibold text-white hover:bg-coffee-700 disabled:opacity-50 transition-colors"
+          >
+            {refreshing ? "Se procesează..." : "Refresh Prognoze"}
+          </button>
+        </div>
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="Total Produse" value="8" color="coffee" icon="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-        <StatCard title="Stoc Critic" value="2" color="red" icon="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-        <StatCard title="Comenzi Sugerate" value="4" color="amber" icon="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z" />
-        <StatCard title="Zile Pana la Critic" value="1" subtitle="Croissante" color="red" icon="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+        <StatCard title="Comenzi Prognozate Azi" value={loading ? "—" : Math.round(totalPredicted).toString()} color="coffee" icon="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        <StatCard title="Intervale de Vârf" value={loading ? "—" : `${peakCount}`} subtitle="ore cu cerere ridicată" color="amber" icon="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+        <StatCard title="Sugestii Happy Hour" value={loading ? "—" : (happyHour?.suggestions.length ?? 0).toString()} subtitle="intervale cu cerere scăzută" color="blue" icon="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+        <StatCard title="Prognoze Generate" value={loading ? "—" : heatmapEntries.length.toString()} subtitle="sloturi orare" color="green" icon="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
       </div>
 
-      <div className="mt-8 rounded-2xl border border-coffee-200 bg-white p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-coffee-900 mb-4">Niveluri Stoc</h2>
-        <div className="space-y-4">
-          {MOCK_INVENTORY.map((item) => (
-            <div key={item.name} className="flex items-center gap-4">
-              <div className="w-40 shrink-0">
-                <p className="text-sm font-medium text-coffee-900">{item.name}</p>
-                <p className="text-xs text-coffee-400">{item.current} / {item.max} {item.unit}</p>
-              </div>
-              <div className="flex-1">
-                <div className="h-3 rounded-full bg-coffee-100">
-                  <div className={`h-3 rounded-full transition-all ${barColors[item.status]}`} style={{ width: `${Math.min((item.current / item.max) * 100, 100)}%` }} />
-                </div>
-              </div>
-              <span className="text-xs text-coffee-400 w-16 text-right">{item.daysLeft}z ramas</span>
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusColors[item.status]}`}>
-                {statusLabels[item.status]}
-              </span>
-            </div>
-          ))}
+      {error && (
+        <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700">
+          {error}
         </div>
-      </div>
+      )}
 
-      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-2xl border border-coffee-200 bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-coffee-900 mb-4">Sugestii Comanda Automata</h2>
+      {loading && (
+        <div className="mt-8 flex justify-center py-12 text-coffee-400 text-sm">Se încarcă prognozele...</div>
+      )}
+
+      {!loading && heatmapEntries.length > 0 && (
+        <div className="mt-8 rounded-2xl border border-coffee-200 bg-white p-6 shadow-sm">
+          <h2 className="text-lg font-semibold text-coffee-900 mb-6">Prognoza Cererii pe Ore — Astăzi</h2>
           <div className="space-y-3">
-            {AUTO_ORDERS.map((order) => (
-              <div key={order.product} className="flex items-center justify-between rounded-xl bg-coffee-50 p-4">
-                <div className="flex items-center gap-3">
-                  <svg className="h-5 w-5 text-coffee-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z" />
-                  </svg>
-                  <div>
-                    <p className="text-sm font-medium text-coffee-900">{order.product}</p>
-                    <p className="text-xs text-coffee-400">{order.quantity}</p>
+            {heatmapEntries.map(({ hour, qty }) => {
+              const isPeak = peakHoursSet.has(hour);
+              const pct = maxQty > 0 ? (qty / maxQty) * 100 : 0;
+              return (
+                <div key={hour} className="flex items-center gap-4">
+                  <div className="w-16 shrink-0 text-right">
+                    <span className="text-sm font-medium text-coffee-700">{String(hour).padStart(2, "0")}:00</span>
                   </div>
+                  <div className="flex-1">
+                    <div className="h-4 rounded-full bg-coffee-100">
+                      <div
+                        className={`h-4 rounded-full transition-all ${isPeak ? "bg-amber-500" : "bg-coffee-400"}`}
+                        style={{ width: `${Math.max(pct, 2)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div className="w-24 text-right">
+                    <span className="text-sm text-coffee-600">{qty.toFixed(1)} comenzi</span>
+                  </div>
+                  {isPeak && (
+                    <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">Vârf</span>
+                  )}
                 </div>
-                <button className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  order.urgency === "urgent" ? "bg-red-600 text-white hover:bg-red-700" : "bg-coffee-600 text-white hover:bg-coffee-700"
-                }`}>
-                  Aproba
-                </button>
+              );
+            })}
+          </div>
+          <p className="mt-4 text-xs text-coffee-400">
+            Intervalele portocalii sunt ore de vârf identificate automat din istoricul comenzilor.
+          </p>
+        </div>
+      )}
+
+      {!loading && (happyHour?.suggestions.length ?? 0) > 0 && (
+        <div className="mt-8 rounded-2xl border border-coffee-200 bg-white p-6 shadow-sm">
+          <h2 className="text-lg font-semibold text-coffee-900 mb-4">Oportunități Happy Hour</h2>
+          <p className="text-xs text-coffee-400 mb-4">
+            Intervale cu cerere scăzută unde o promoție ar putea crește vânzările. Activați-le din pagina <strong>Prețuri Dinamice</strong>.
+          </p>
+          <div className="space-y-3">
+            {happyHour!.suggestions.map((s, i) => (
+              <div key={i} className="flex items-center justify-between rounded-xl bg-coffee-50 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-coffee-900">
+                    {String(s.start_hour).padStart(2, "0")}:00 – {String(s.end_hour).padStart(2, "0")}:00
+                  </p>
+                  <p className="text-xs text-coffee-400 mt-0.5">{s.reason}</p>
+                </div>
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700">
+                  -{s.suggested_discount_percent}% sugerat
+                </span>
               </div>
             ))}
           </div>
         </div>
+      )}
 
-        <div className="rounded-2xl border border-red-200 bg-red-50/50 p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-red-800 mb-4 flex items-center gap-2">
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-            Alerte Critice
-          </h2>
-          <div className="space-y-3">
-            <div className="rounded-xl bg-white border border-red-200 p-4">
-              <p className="text-sm font-medium text-red-800">Lapte Ovas sub nivelul critic</p>
-              <p className="text-xs text-red-600 mt-1">Stoc ramas: 5L din 20L — estimat epuizare in 2 zile</p>
-            </div>
-            <div className="rounded-xl bg-white border border-red-200 p-4">
-              <p className="text-sm font-medium text-red-800">Croissante — stoc aproape epuizat</p>
-              <p className="text-xs text-red-600 mt-1">Stoc ramas: 24 buc din 100 — estimat epuizare maine</p>
-            </div>
-          </div>
+      {!loading && !error && heatmapEntries.length === 0 && (
+        <div className="mt-8 rounded-2xl border border-dashed border-coffee-200 p-12 text-center">
+          <p className="text-coffee-500 font-medium">Nu există prognoze pentru această locație.</p>
+          <p className="text-sm text-coffee-400 mt-2">Apasă <strong>Refresh Prognoze</strong> pentru a genera previziunile din istoricul comenzilor.</p>
         </div>
-      </div>
+      )}
     </div>
   );
 }

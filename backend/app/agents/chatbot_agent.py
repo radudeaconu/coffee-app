@@ -160,7 +160,17 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
             logger.exception("ChatbotAgent: error placing order")
             return f"A aparut o eroare la plasarea comenzii: {e}"
 
-    return [get_menu, get_order_history, get_locations, suggest_nearest_location, place_order]
+    @tool
+    async def get_customer_profile() -> str:
+        """Get the customer's behavioral profile: favorite products, preferred hours, churn risk."""
+        from app.agents.customer_intelligence import CustomerIntelligenceAgent
+        agent = CustomerIntelligenceAgent()
+        summary = await agent.get_profile_summary(db, uid)
+        if not summary:
+            return "Nu am date de profil pentru acest client încă."
+        return summary
+
+    return [get_menu, get_order_history, get_locations, suggest_nearest_location, place_order, get_customer_profile]
 
 
 def _extract_order_created(output: str) -> Optional[dict]:
