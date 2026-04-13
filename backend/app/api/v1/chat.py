@@ -15,4 +15,6 @@ async def chat(data: ChatRequest, current_user: CurrentUser, db: DbSession):
     return await agent.chat(
         user_id=current_user.id,
         message=data.message,
+        user_latitude=data.user_latitude,
+        user_longitude=data.user_longitude,
     )

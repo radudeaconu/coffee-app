@@ -187,7 +187,7 @@ async def test_chat_multiple_messages(customer_client, monkeypatch):
     """Two consecutive messages must both return valid 200 responses."""
     call_count = 0
 
-    async def _mock_chat(self, user_id: str, message: str):  # noqa: ANN001
+    async def _mock_chat(self, user_id, message, user_latitude=None, user_longitude=None):  # noqa: ANN001
         nonlocal call_count
         call_count += 1
         return _make_chat_response(

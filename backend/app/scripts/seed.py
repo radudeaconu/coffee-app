@@ -15,24 +15,38 @@ from app.models.user import User, UserRole
 
 LOCATIONS = [
     {
-        "name": "Downtown Roastery",
-        "address": "123 Main Street, Downtown",
-        "latitude": 44.4268,
-        "longitude": 26.1025,
-        "opening_hours": {"mon-fri": "07:00-21:00", "sat-sun": "08:00-22:00"},
+        "name": "5 to go Universitate",
+        "address": "Bd. Regina Elisabeta 7-9, Sector 3, Bucuresti",
+        "latitude": 44.4358,
+        "longitude": 26.1003,
+        "opening_hours": {"mon-fri": "07:00-21:00", "sat-sun": "08:00-20:00"},
     },
     {
-        "name": "University Cafe",
-        "address": "45 Campus Drive, University District",
-        "latitude": 44.4355,
-        "longitude": 26.0995,
+        "name": "5 to go Victoriei",
+        "address": "Calea Victoriei 155, Sector 1, Bucuresti",
+        "latitude": 44.4530,
+        "longitude": 26.0856,
+        "opening_hours": {"mon-fri": "07:00-21:00", "sat-sun": "08:00-20:00"},
+    },
+    {
+        "name": "5 to go Unirii",
+        "address": "Bd. Unirii 27, Sector 4, Bucuresti",
+        "latitude": 44.4268,
+        "longitude": 26.1044,
+        "opening_hours": {"mon-fri": "07:00-21:00", "sat-sun": "08:00-20:00"},
+    },
+    {
+        "name": "5 to go Romana",
+        "address": "Bd. Magheru 28-30, Sector 1, Bucuresti",
+        "latitude": 44.4478,
+        "longitude": 26.0972,
         "opening_hours": {"mon-fri": "06:30-22:00", "sat-sun": "08:00-20:00"},
     },
     {
-        "name": "Park Side Brew",
-        "address": "78 Green Park Avenue",
-        "latitude": 44.4190,
-        "longitude": 26.0910,
+        "name": "5 to go Floreasca",
+        "address": "Calea Floreasca 111-113, Sector 1, Bucuresti",
+        "latitude": 44.4630,
+        "longitude": 26.0977,
         "opening_hours": {"mon-fri": "07:00-20:00", "sat-sun": "09:00-18:00"},
     },
 ]
@@ -63,22 +77,24 @@ PRODUCTS = [
     {"name": "Mango Tango", "description": "Mango, pineapple, and coconut milk", "price": 5.50, "category": "smoothie", "image_url": "https://placehold.co/400x300/8B4585/white?text=Mango+Tango"},
 ]
 
-# Staff accounts distributed across 3 locations
+# Staff accounts distributed across 5 locations
 # Each tuple: (full_name, email, location_index)
 STAFF_ACCOUNTS = [
-    # Downtown Roastery (4 staff)
+    # 5 to go Universitate (3 staff)
     ("Ana Popescu", "ana.popescu@coffee.ro", 0),
     ("Mihai Radu", "mihai.radu@coffee.ro", 0),
     ("Elena Dinu", "elena.dinu@coffee.ro", 0),
-    ("Vlad Tudor", "vlad.tudor@coffee.ro", 0),
-    # University Cafe (3 staff)
+    # 5 to go Victoriei (2 staff)
+    ("Vlad Tudor", "vlad.tudor@coffee.ro", 1),
     ("Ioana Marin", "ioana.marin@coffee.ro", 1),
-    ("Andrei Popa", "andrei.popa@coffee.ro", 1),
-    ("Sofia Lungu", "sofia.lungu@coffee.ro", 1),
-    # Park Side Brew (3 staff)
-    ("Cristina Balan", "cristina.balan@coffee.ro", 2),
-    ("Dan Gheorghe", "dan.gheorghe@coffee.ro", 2),
-    ("Maria Stancu", "maria.stancu@coffee.ro", 2),
+    # 5 to go Unirii (2 staff)
+    ("Andrei Popa", "andrei.popa@coffee.ro", 2),
+    ("Sofia Lungu", "sofia.lungu@coffee.ro", 2),
+    # 5 to go Romana (2 staff)
+    ("Cristina Balan", "cristina.balan@coffee.ro", 3),
+    ("Dan Gheorghe", "dan.gheorghe@coffee.ro", 3),
+    # 5 to go Floreasca (1 staff)
+    ("Maria Stancu", "maria.stancu@coffee.ro", 4),
 ]
 
 # Availability patterns: list of (day_of_week, start_hour, end_hour) per staff index

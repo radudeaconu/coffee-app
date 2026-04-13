@@ -19,6 +19,8 @@ type Location = {
   id: string;
   name: string;
   address: string;
+  latitude: number;
+  longitude: number;
 };
 
 type Product = {
@@ -108,14 +110,23 @@ export default function HomeScreen() {
       ) : (
         <>
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Locatii</Text>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Locatii</Text>
+              <TouchableOpacity onPress={() => router.push("/map")}>
+                <Text style={styles.viewAll}>Vezi pe harta</Text>
+              </TouchableOpacity>
+            </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               {locations.map((loc) => (
-                <View key={loc.id} style={styles.locationCard}>
+                <TouchableOpacity
+                  key={loc.id}
+                  style={styles.locationCard}
+                  onPress={() => router.push({ pathname: "/map", params: { selectedId: loc.id } })}
+                >
                   <Ionicons name="location-outline" size={18} color={colors.primary} style={{ marginBottom: 6 }} />
                   <Text style={styles.locationName}>{loc.name}</Text>
                   <Text style={styles.locationAddress}>{loc.address}</Text>
-                </View>
+                </TouchableOpacity>
               ))}
               {locations.length === 0 && (
                 <Text style={styles.placeholder}>Se incarca locatiile...</Text>
@@ -184,7 +195,7 @@ function createStyles(colors: ThemeColors, isDark: boolean) {
       alignItems: "center",
       marginBottom: 12,
     },
-    sectionTitle: { fontSize: 20, fontWeight: "600", color: colors.text, marginBottom: 12 },
+    sectionTitle: { fontSize: 20, fontWeight: "600", color: colors.text },
     viewAll: { color: colors.primary, fontSize: 14, fontWeight: "600" },
     placeholder: { color: colors.textMuted, fontSize: 14 },
     locationCard: {

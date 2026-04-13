@@ -14,6 +14,8 @@ class ProductInfo(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1)
+    user_latitude: float | None = None
+    user_longitude: float | None = None
 
 
 class ChatResponse(BaseModel):

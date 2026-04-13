@@ -102,8 +102,34 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
         if not locations:
             return "Nu exista locatii disponibile momentan."
         return "\n".join(
-            f"ID: {loc.id}, Nume: {loc.name}, Adresa: {loc.address}"
+            f"ID: {loc.id}, Nume: {loc.name}, Adresa: {loc.address}, Lat: {loc.latitude}, Lng: {loc.longitude}"
             for loc in locations
+        )
+
+    @tool
+    async def suggest_nearest_location(user_latitude: float, user_longitude: float) -> str:
+        """Suggest the nearest coffee shop based on the user's GPS coordinates."""
+        import math
+
+        locations = await LocationService.list_locations(db)
+        if not locations:
+            return "Nu exista locatii disponibile momentan."
+
+        def haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+            R = 6371.0
+            dlat = math.radians(lat2 - lat1)
+            dlon = math.radians(lon2 - lon1)
+            a = math.sin(dlat / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2) ** 2
+            return R * 2 * math.asin(math.sqrt(a))
+
+        nearest = min(
+            locations,
+            key=lambda l: haversine(user_latitude, user_longitude, l.latitude or 0.0, l.longitude or 0.0),
+        )
+        dist = haversine(user_latitude, user_longitude, nearest.latitude or 0.0, nearest.longitude or 0.0)
+        return (
+            f"Cea mai apropiata locatie: {nearest.name} ({nearest.address}), "
+            f"la aproximativ {dist:.1f} km distanta. ID: {nearest.id}"
         )
 
     @tool
@@ -134,7 +160,7 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
             logger.exception("ChatbotAgent: error placing order")
             return f"A aparut o eroare la plasarea comenzii: {e}"
 
-    return [get_menu, get_order_history, get_locations, place_order]
+    return [get_menu, get_order_history, get_locations, suggest_nearest_location, place_order]
 
 
 def _extract_order_created(output: str) -> Optional[dict]:
@@ -168,7 +194,13 @@ class ChatbotAgent:
         self._db = db
         self._user_name = user_name
 
-    async def chat(self, user_id: Any, message: str) -> ChatResponse:
+    async def chat(
+        self,
+        user_id: Any,
+        message: str,
+        user_latitude: Optional[float] = None,
+        user_longitude: Optional[float] = None,
+    ) -> ChatResponse:
         user_id_str = str(user_id)
         db = self._db
 
@@ -197,9 +229,17 @@ class ChatbotAgent:
 
         history = _get_or_create_history(user_id_str)
 
+        # Build system prompt — append location context if GPS is available
+        system_content = SYSTEM_PROMPT
+        if user_latitude is not None and user_longitude is not None:
+            system_content += (
+                f"\nLocatia curenta a clientului: lat={user_latitude:.6f}, lng={user_longitude:.6f}. "
+                "Poti folosi tool-ul suggest_nearest_location pentru a-i sugera cea mai apropiata cafenea."
+            )
+
         # Build message list: system + history (last 20) + new user message
         messages = (
-            [SystemMessage(content=SYSTEM_PROMPT)]
+            [SystemMessage(content=system_content)]
             + history[-20:]
             + [HumanMessage(content=message)]
         )

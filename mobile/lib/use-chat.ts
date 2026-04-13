@@ -1,6 +1,7 @@
 import { useState, useCallback } from "react";
 import api from "./api";
 import { ChatMessage, ChatApiResponse } from "./chat-types";
+import { useUserLocation } from "./location";
 
 const WELCOME: ChatMessage = {
   id: "welcome",
@@ -15,6 +16,7 @@ export function useChat() {
   const [suggestedReplies, setSuggestedReplies] = useState<string[]>([
     "Arată meniul", "Recomandă-mi ceva", "Vreau să comand"
   ]);
+  const { userCoords } = useUserLocation();
 
   const sendMessage = useCallback(async (text: string) => {
     if (!text.trim() || isLoading) return;
@@ -31,7 +33,11 @@ export function useChat() {
     setSuggestedReplies([]);
 
     try {
-      const res = await api.post<ChatApiResponse>("/chat/", { message: text.trim() });
+      const res = await api.post<ChatApiResponse>("/chat/", {
+        message: text.trim(),
+        user_latitude: userCoords?.latitude ?? null,
+        user_longitude: userCoords?.longitude ?? null,
+      });
       const data = res.data;
       const assistantMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),

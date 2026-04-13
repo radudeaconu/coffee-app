@@ -12,11 +12,14 @@ import { useCart } from "../lib/cart";
 import { sendLocalNotification } from "../lib/notifications";
 import api from "../lib/api";
 import { useTheme, ThemeColors, spacing, radii } from "../lib/theme";
+import { useUserLocation, findNearestLocation } from "../lib/location";
 
 type Location = {
   id: string;
   name: string;
   address: string;
+  latitude: number;
+  longitude: number;
 };
 
 function generateTimeSlots() {
@@ -36,8 +39,10 @@ export default function CheckoutScreen() {
   const { items, clearCart, getTotal } = useCart();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { userCoords } = useUserLocation();
   const [locations, setLocations] = useState<Location[]>([]);
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
+  const [usedGps, setUsedGps] = useState(false);
   const [dayOffset, setDayOffset] = useState(0);
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
@@ -47,7 +52,15 @@ export default function CheckoutScreen() {
       .get("/locations/")
       .then(({ data }) => {
         setLocations(data);
-        if (data.length > 0) setSelectedLocation(data[0].id);
+        if (data.length > 0) {
+          const nearestId = findNearestLocation(userCoords, data);
+          if (nearestId) {
+            setSelectedLocation(nearestId);
+            setUsedGps(true);
+          } else {
+            setSelectedLocation(data[0].id);
+          }
+        }
       })
       .catch(() => {});
   }, []);
@@ -150,6 +163,10 @@ export default function CheckoutScreen() {
           ))}
         </ScrollView>
 
+        {usedGps && (
+          <Text style={styles.gpsHint}>Selectata automat pe baza locatiei tale</Text>
+        )}
+
         <Text style={styles.sectionTitle}>Alege ziua</Text>
         <View style={styles.dayRow}>
           <TouchableOpacity
@@ -234,7 +251,8 @@ function createStyles(colors: ThemeColors) {
     content: { padding: spacing.lg, paddingBottom: spacing.md },
     title: { fontSize: 24, fontWeight: "bold", color: colors.text, marginBottom: spacing.lg },
     sectionTitle: { fontSize: 18, fontWeight: "600", color: colors.text, marginBottom: 12, marginTop: spacing.sm },
-    locationRow: { marginBottom: spacing.md },
+    locationRow: { marginBottom: 6 },
+    gpsHint: { fontSize: 12, color: colors.textMuted, marginBottom: spacing.md, fontStyle: "italic" },
     locationChip: {
       backgroundColor: colors.surfaceAlt,
       borderRadius: radii.md,

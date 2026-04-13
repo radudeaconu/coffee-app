@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from "../lib/auth";
 import { CartProvider } from "../lib/cart";
 import { ToastProvider } from "../lib/toast";
 import { ThemeProvider, useTheme } from "../lib/theme";
+import { LocationProvider } from "../lib/location";
 import { registerForPushNotifications } from "../lib/notifications";
 import Toast from "../components/toast";
 
@@ -64,6 +65,7 @@ function RootNavigator() {
         <Stack.Screen name="agents/inventory" options={{ title: "Inventar Predictiv" }} />
         <Stack.Screen name="agents/shifts" options={{ title: "Planificare Ture" }} />
         <Stack.Screen name="agents/pricing" options={{ title: "Preturi Dinamice" }} />
+        <Stack.Screen name="map" options={{ title: "Harta Locatii", presentation: "modal" }} />
       </Stack>
       <Toast />
     </>
@@ -73,13 +75,15 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <CartProvider>
-        <ToastProvider>
-          <ThemeProvider>
-            <RootNavigator />
-          </ThemeProvider>
-        </ToastProvider>
-      </CartProvider>
+      <LocationProvider>
+        <CartProvider>
+          <ToastProvider>
+            <ThemeProvider>
+              <RootNavigator />
+            </ThemeProvider>
+          </ToastProvider>
+        </CartProvider>
+      </LocationProvider>
     </AuthProvider>
   );
 }
