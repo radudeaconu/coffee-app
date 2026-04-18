@@ -402,12 +402,15 @@ class ScheduleService:
                     if not any(b_start < w_end and b_end > w_start for b_start, b_end in busy_slots)
                 ]
 
-        # Load demand heatmap for data-driven peak hour awareness (Faza 2 integration)
+        # Load demand heatmap for data-driven peak hour awareness (Faza 2 integration).
+        # Wrap in a SAVEPOINT so a failed heatmap query (e.g. missing table) does not
+        # poison the outer transaction and abort subsequent writes.
         demand_peak_hours: list[tuple[int, int]] = _PEAK_HOURS
         try:
             from app.agents.demand_forecast_agent import DemandForecastAgent
             forecast_agent = DemandForecastAgent()
-            heatmap = await forecast_agent.get_demand_heatmap(db, location_id, week_start_date)
+            async with db.begin_nested():
+                heatmap = await forecast_agent.get_demand_heatmap(db, location_id, week_start_date)
             if heatmap:
                 demand_peak_hours = forecast_agent.compute_peak_hours(heatmap)
                 logger.info(
