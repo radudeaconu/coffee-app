@@ -454,3 +454,282 @@ async def test_staff_with_no_availability(db_session):
         db_session, location.id, week_start, use_ai=False
     )
     assert len(shifts) == 0
+
+
+# --- Scenario-based constraint + optimality tests ---
+# Mirror the per-location scenarios defined in app/scripts/seed.py.
+
+from collections import defaultdict  # noqa: E402
+
+from sqlalchemy import select  # noqa: E402
+
+from app.services.schedule_service import (  # noqa: E402
+    MAX_DAILY_SHIFT_HOURS,
+    MAX_WEEKLY_HOURS,
+    MIN_REST_MINUTES,
+)
+
+
+def _shift_hours(start: time, end: time) -> float:
+    return (end.hour * 60 + end.minute - start.hour * 60 - start.minute) / 60
+
+
+async def _build_location(db_session, name, opening_hours):
+    loc = Location(
+        name=name, address=f"{name} addr", latitude=0.0, longitude=0.0,
+        opening_hours=opening_hours,
+    )
+    db_session.add(loc)
+    await db_session.flush()
+    return loc
+
+
+async def _add_staff(db_session, location, email, full_name):
+    user = await _create_user(db_session, email, UserRole.STAFF, full_name)
+    user.location_id = location.id
+    await db_session.flush()
+    return user
+
+
+async def _add_availability(db_session, user, week_start, slots):
+    for day, start_h, end_h in slots:
+        db_session.add(StaffAvailability(
+            user_id=user.id,
+            day_of_week=day,
+            start_time=time(start_h, 0),
+            end_time=time(end_h, 0),
+            week_start_date=week_start,
+        ))
+
+
+async def _setup_universitate(db_session):
+    """Happy path: 3 staff with staggered full-time shifts Mon-Fri."""
+    week_start = date(2026, 4, 6)
+    loc = await _build_location(db_session, "Universitate Test", {"mon-fri": "07:00-21:00"})
+    ana = await _add_staff(db_session, loc, "uni_ana@test.com", "Ana")
+    mihai = await _add_staff(db_session, loc, "uni_mihai@test.com", "Mihai")
+    elena = await _add_staff(db_session, loc, "uni_elena@test.com", "Elena")
+    await _add_availability(db_session, ana,   week_start, [(d, 7, 15) for d in range(5)])
+    await _add_availability(db_session, mihai, week_start, [(d, 13, 21) for d in range(5)])
+    await _add_availability(db_session, elena, week_start, [(d, 9, 17) for d in range(5)])
+    await db_session.commit()
+    return loc, [ana, mihai, elena], week_start
+
+
+async def _setup_victoriei(db_session):
+    """Peak stress: 3 staff, wide overlapping availability 07–21."""
+    week_start = date(2026, 4, 6)
+    loc = await _build_location(db_session, "Victoriei Test", {"mon-fri": "07:00-21:00"})
+    vlad = await _add_staff(db_session, loc, "vic_vlad@test.com", "Vlad")
+    ioana = await _add_staff(db_session, loc, "vic_ioana@test.com", "Ioana")
+    gabriel = await _add_staff(db_session, loc, "vic_gabriel@test.com", "Gabriel")
+    await _add_availability(db_session, vlad,    week_start, [(d, 7, 19) for d in range(5)])
+    await _add_availability(db_session, ioana,   week_start, [(d, 9, 21) for d in range(5)])
+    await _add_availability(db_session, gabriel, week_start, [(d, 8, 20) for d in range(5)])
+    await db_session.commit()
+    return loc, [vlad, ioana, gabriel], week_start
+
+
+async def test_schedule_respects_staff_availability(db_session):
+    """Every generated shift must fit inside the barista's availability window for that day."""
+    location, staff, week_start = await _setup_universitate(db_session)
+    shifts = await ScheduleService.generate_schedule(
+        db_session, location.id, week_start, use_ai=False
+    )
+    assert shifts
+
+    result = await db_session.execute(
+        select(StaffAvailability).where(StaffAvailability.week_start_date == week_start)
+    )
+    avail_by_user: dict = defaultdict(lambda: defaultdict(list))
+    for a in result.scalars():
+        avail_by_user[a.user_id][a.day_of_week].append((a.start_time, a.end_time))
+
+    for s in shifts:
+        windows = avail_by_user[s.user_id][s.day_of_week]
+        assert any(
+            a_s <= s.start_time and a_e >= s.end_time for a_s, a_e in windows
+        ), (
+            f"Shift {s.start_time}-{s.end_time} day {s.day_of_week} for user {s.user_id} "
+            f"not covered by availability {windows}"
+        )
+
+
+async def test_schedule_respects_max_weekly_hours(db_session):
+    """No barista should be scheduled more than MAX_WEEKLY_HOURS (40h)."""
+    location, staff, week_start = await _setup_victoriei(db_session)
+    shifts = await ScheduleService.generate_schedule(
+        db_session, location.id, week_start, use_ai=False
+    )
+    assert shifts
+
+    totals: dict = defaultdict(float)
+    for s in shifts:
+        totals[s.user_id] += _shift_hours(s.start_time, s.end_time)
+    for uid, hours in totals.items():
+        assert hours <= MAX_WEEKLY_HOURS + 1e-6, (
+            f"User {uid} scheduled {hours}h exceeds MAX_WEEKLY_HOURS {MAX_WEEKLY_HOURS}"
+        )
+
+
+async def test_schedule_respects_daily_shift_cap(db_session):
+    """No single shift should exceed MAX_DAILY_SHIFT_HOURS (8h)."""
+    location, staff, week_start = await _setup_victoriei(db_session)
+    shifts = await ScheduleService.generate_schedule(
+        db_session, location.id, week_start, use_ai=False
+    )
+    assert shifts
+
+    for s in shifts:
+        hours = _shift_hours(s.start_time, s.end_time)
+        assert hours <= MAX_DAILY_SHIFT_HOURS + 1e-6, (
+            f"Shift day {s.day_of_week} {s.start_time}-{s.end_time} is {hours}h > "
+            f"MAX_DAILY_SHIFT_HOURS {MAX_DAILY_SHIFT_HOURS}"
+        )
+
+
+async def test_schedule_respects_rest_period(db_session):
+    """Consecutive shifts on different days must have ≥ MIN_REST_MINUTES gap."""
+    location, staff, week_start = await _setup_universitate(db_session)
+    shifts = await ScheduleService.generate_schedule(
+        db_session, location.id, week_start, use_ai=False
+    )
+    assert shifts
+
+    per_user: dict = defaultdict(list)
+    for s in shifts:
+        per_user[s.user_id].append(s)
+
+    for uid, user_shifts in per_user.items():
+        user_shifts.sort(key=lambda s: (s.day_of_week, s.start_time))
+        for i in range(1, len(user_shifts)):
+            prev = user_shifts[i - 1]
+            curr = user_shifts[i]
+            if curr.day_of_week == prev.day_of_week:
+                continue  # same-day handled by the overlap test below
+            day_diff = curr.day_of_week - prev.day_of_week
+            prev_end_min = prev.end_time.hour * 60 + prev.end_time.minute
+            curr_start_min = curr.start_time.hour * 60 + curr.start_time.minute
+            gap = day_diff * 24 * 60 - prev_end_min + curr_start_min
+            assert gap >= MIN_REST_MINUTES, (
+                f"User {uid}: {gap}min gap between shift ending day {prev.day_of_week} "
+                f"{prev.end_time} and shift starting day {curr.day_of_week} {curr.start_time} "
+                f"< MIN_REST_MINUTES {MIN_REST_MINUTES}"
+            )
+
+
+async def test_schedule_no_overlapping_shifts_same_day(db_session):
+    """Per (user, day), shifts must not overlap each other."""
+    location, staff, week_start = await _setup_victoriei(db_session)
+    shifts = await ScheduleService.generate_schedule(
+        db_session, location.id, week_start, use_ai=False
+    )
+    assert shifts
+
+    per_user_day: dict = defaultdict(list)
+    for s in shifts:
+        per_user_day[(s.user_id, s.day_of_week)].append((s.start_time, s.end_time))
+    for (uid, day), windows in per_user_day.items():
+        windows.sort()
+        for i in range(1, len(windows)):
+            prev_end = windows[i - 1][1]
+            curr_start = windows[i][0]
+            assert prev_end <= curr_start, (
+                f"User {uid} day {day} has overlapping shifts: {windows}"
+            )
+
+
+async def test_schedule_peak_hours_have_double_coverage(db_session):
+    """Victoriei: 3 wide-open staff → at least one peak-hour slot should have 2+ overlapping shifts."""
+    location, staff, week_start = await _setup_victoriei(db_session)
+    shifts = await ScheduleService.generate_schedule(
+        db_session, location.id, week_start, use_ai=False
+    )
+    assert shifts
+
+    peak_hours = [(7, 12), (16, 20)]
+    doubles_found = False
+    for day in range(5):
+        day_shifts = [(s.start_time, s.end_time) for s in shifts if s.day_of_week == day]
+        for peak_start, peak_end in peak_hours:
+            for hour in range(peak_start, peak_end):
+                overlapping = sum(
+                    1 for st, en in day_shifts
+                    if st.hour <= hour and en.hour > hour
+                )
+                if overlapping >= 2:
+                    doubles_found = True
+    assert doubles_found, (
+        "Expected at least one peak-hour slot with ≥ 2 overlapping shifts in the Victoriei scenario"
+    )
+
+
+async def test_schedule_fair_distribution_tight(db_session):
+    """Universitate: all 3 staff have 40h availability — hours spread should be ≤ one full shift."""
+    location, staff, week_start = await _setup_universitate(db_session)
+    shifts = await ScheduleService.generate_schedule(
+        db_session, location.id, week_start, use_ai=False
+    )
+    assert shifts
+
+    totals: dict = defaultdict(float)
+    for s in shifts:
+        totals[s.user_id] += _shift_hours(s.start_time, s.end_time)
+    assert len(totals) == 3, f"Expected all 3 staff scheduled, got {len(totals)}: {totals}"
+    values = list(totals.values())
+    spread = max(values) - min(values)
+    assert spread <= MAX_DAILY_SHIFT_HOURS + 1e-6, (
+        f"Unfair distribution: hours {dict(totals)}, spread {spread}h > one shift ({MAX_DAILY_SHIFT_HOURS}h)"
+    )
+
+
+async def test_schedule_cross_location_fires_on_uncovered_days(db_session):
+    """Unirii scenario: own staff cover Mon-Thu only; Fri should pull cross-location staff."""
+    week_start = date(2026, 4, 6)
+    unirii = await _build_location(db_session, "Unirii Test", {"mon-fri": "07:00-21:00"})
+    andrei = await _add_staff(db_session, unirii, "uni_andrei@test.com", "Andrei")
+    sofia = await _add_staff(db_session, unirii, "uni_sofia@test.com", "Sofia")
+    await _add_availability(db_session, andrei, week_start, [(0, 7, 15), (1, 7, 15)])
+    await _add_availability(db_session, sofia,  week_start, [(2, 7, 15), (3, 7, 15)])
+
+    other = await _build_location(db_session, "Other Test", {"mon-fri": "07:00-21:00"})
+    helper = await _add_staff(db_session, other, "uni_helper@test.com", "Helper")
+    await _add_availability(db_session, helper, week_start, [(4, 9, 17)])
+    await db_session.commit()
+
+    shifts = await ScheduleService.generate_schedule(
+        db_session, unirii.id, week_start, use_ai=False
+    )
+    fri_shifts = [s for s in shifts if s.day_of_week == 4]
+    assert fri_shifts, "Expected Friday to be covered via cross-location fallback"
+    assert any(s.is_cross_location and s.user_id == helper.id for s in fri_shifts), (
+        "Expected Friday coverage to come from the cross-location helper"
+    )
+
+
+async def test_api_empty_schedule_returns_422_with_diagnostic(client, owner_user, db_session):
+    """Floreasca-like scenario: own staff exists but has no availability → API returns 422 + Romanian diagnostic."""
+    location = Location(
+        name="No Avail Cafe",
+        address="None",
+        latitude=0.0, longitude=0.0,
+        opening_hours={"mon-fri": "07:00-21:00"},
+    )
+    db_session.add(location)
+    await db_session.flush()
+    user = await _create_user(db_session, "flor_maria@test.com", UserRole.STAFF, "Maria")
+    user.location_id = location.id
+    await db_session.commit()
+
+    resp = await client.post(
+        "/api/v1/schedules/generate",
+        json={
+            "location_id": str(location.id),
+            "week_start_date": "2026-04-06",
+            "use_ai": False,
+        },
+        headers=_auth_headers(owner_user),
+    )
+    assert resp.status_code == 422
+    detail = resp.json()["detail"].lower()
+    assert "disponibilitate" in detail, f"Expected Romanian availability diagnostic, got: {detail}"
