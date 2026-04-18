@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import date
 
@@ -7,7 +8,9 @@ from sqlalchemy import select
 from app.api.deps import CurrentUser, DbSession
 from app.models.location import Location
 from app.schemas.schedule import GenerateScheduleRequest, ShiftResponse, WeekScheduleResponse
-from app.services.schedule_service import ScheduleService
+from app.services.schedule_service import ScheduleConflictError, ScheduleService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -30,7 +33,25 @@ async def generate_schedule(
             db, data.location_id, data.week_start_date, use_ai=data.use_ai
         )
     except ValueError as e:
+        # Typically "Location not found" or similar input-validation problem.
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except ScheduleConflictError as e:
+        # A staff member is already scheduled elsewhere this week — user-facing 409.
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except Exception as e:
+        # Defensive: surface unexpected failures with context instead of a bare 500.
+        logger.exception(
+            "Schedule generation crashed for location %s week %s",
+            data.location_id, data.week_start_date,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=(
+                "Generarea programului a eșuat din cauza unei erori interne neașteptate. "
+                f"Detalii tehnice: {type(e).__name__}. "
+                "Verifică logurile backend-ului sau contactează un dezvoltator."
+            ),
+        )
 
     if not shifts:
         diagnosis = await ScheduleService.diagnose_empty_schedule(

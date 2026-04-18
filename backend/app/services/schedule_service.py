@@ -6,12 +6,17 @@ from collections import defaultdict
 from datetime import date, time
 
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.generated_shift import GeneratedShift
 from app.models.location import Location
 from app.models.staff_availability import StaffAvailability
 from app.models.user import User, UserRole
+
+
+class ScheduleConflictError(Exception):
+    """Raised when schedule generation conflicts with existing shifts at other locations."""
 
 logger = logging.getLogger(__name__)
 
@@ -217,6 +222,25 @@ def _has_overlap(existing: list[tuple[time, time]], start: time, end: time) -> b
     return any(e_start < end and e_end > start for e_start, e_end in existing)
 
 
+def _subtract_busy_slots(
+    avail: dict[uuid.UUID, dict[int, list[tuple[time, time]]]],
+    busy: dict[uuid.UUID, dict[int, list[tuple[time, time]]]],
+) -> None:
+    """Remove availability windows that overlap any busy (already-scheduled) slot, in place."""
+    for uid in list(avail.keys()):
+        if uid not in busy:
+            continue
+        for day in list(avail[uid].keys()):
+            busy_slots = busy[uid].get(day)
+            if not busy_slots:
+                continue
+            avail[uid][day] = [
+                (w_start, w_end)
+                for w_start, w_end in avail[uid][day]
+                if not any(b_start < w_end and b_end > w_start for b_start, b_end in busy_slots)
+            ]
+
+
 def _record_shift(
     shifts: list[dict],
     hours_assigned: dict[uuid.UUID, float],
@@ -332,9 +356,15 @@ class ScheduleService:
 
         primary_staff = await ScheduleService._get_location_staff(db, location_id)
         if not primary_staff:
+            cross_staff = await ScheduleService._get_cross_location_staff(db, location_id)
+            if not cross_staff:
+                return (
+                    f"Locația '{location.name}' nu are angajați asignați și nu există personal "
+                    "la alte locații care ar putea fi împrumutat. Asignează angajați din Setări."
+                )
             return (
-                f"Locația '{location.name}' nu are angajați asignați. "
-                "Asignează angajați la această locație din pagina Setări."
+                f"Locația '{location.name}' nu are angajați asignați. Asignează angajați la această "
+                "locație din pagina Setări (poți folosi și personal de la alte locații prin fallback)."
             )
 
         primary_ids = [u.id for u in primary_staff]
@@ -343,12 +373,30 @@ class ScheduleService:
         if not staff_with_avail:
             names = ", ".join(u.full_name for u in primary_staff)
             return (
-                f"Niciun angajat din '{location.name}' nu are disponibilitate setată pentru săptămâna {week_start_date}. "
-                f"Angajați: {names}. Setează disponibilitatea din pagina 'Disponibilitate Staff' sau 'Turele Mele'."
+                f"Niciun angajat din '{location.name}' nu are disponibilitate setată pentru săptămâna "
+                f"{week_start_date.isoformat()}. Angajați: {names}. "
+                "Setează disponibilitatea din pagina 'Disponibilitate Staff' sau 'Turele Mele'."
+            )
+
+        # Check whether all the available staff are already fully booked elsewhere this week.
+        existing = await ScheduleService._get_existing_shifts_map(db, primary_ids, week_start_date)
+        blocked_by_other_locations = all(
+            existing.get(uid) for uid in staff_with_avail
+        )
+        if blocked_by_other_locations:
+            booked_names = ", ".join(
+                u.full_name for u in primary_staff if existing.get(u.id)
+            )
+            return (
+                f"Toți angajații cu disponibilitate la '{location.name}' sunt deja programați la alte "
+                f"locații pentru săptămâna {week_start_date.isoformat()} (prin fallback cross-location). "
+                f"Angajați afectați: {booked_names}. Șterge programele altor locații pentru această "
+                "săptămână și regenerează-le după ce generezi '{location.name}'."
             )
 
         return (
-            "Nu s-au putut genera ture: disponibilitatea angajaților nu acoperă niciun slot din programul locației. "
+            f"Nu s-au putut genera ture pentru '{location.name}' în săptămâna {week_start_date.isoformat()}: "
+            "disponibilitatea angajaților nu acoperă niciun slot din programul locației. "
             "Verifică că orele de disponibilitate se suprapun cu programul de funcționare."
         )
 
@@ -382,25 +430,19 @@ class ScheduleService:
         primary_ids = [u.id for u in primary_staff]
         primary_avail = await ScheduleService._get_availability_map(db, primary_ids, week_start_date)
 
-        # Cross-location staff for fallback — exclude times they're already scheduled
         cross_staff = await ScheduleService._get_cross_location_staff(db, location_id)
         cross_ids = [u.id for u in cross_staff]
         cross_avail = await ScheduleService._get_availability_map(db, cross_ids, week_start_date)
-        existing_shifts = await ScheduleService._get_existing_shifts_map(db, cross_ids, week_start_date)
 
-        # Remove availability windows that overlap with existing shifts
-        for uid in list(cross_avail.keys()):
-            if uid not in existing_shifts:
-                continue
-            for day in list(cross_avail[uid].keys()):
-                if day not in existing_shifts[uid]:
-                    continue
-                busy_slots = existing_shifts[uid][day]
-                cross_avail[uid][day] = [
-                    (w_start, w_end)
-                    for w_start, w_end in cross_avail[uid][day]
-                    if not any(b_start < w_end and b_end > w_start for b_start, b_end in busy_slots)
-                ]
+        # Strip out availability windows that overlap with existing shifts in the same week.
+        # This applies to BOTH primary and cross-location staff: a staff member already
+        # scheduled elsewhere this week (e.g. pulled in as cross-location at another café
+        # during a prior generation) cannot be double-booked here without violating the
+        # uq_generated_shift_slot constraint.
+        primary_existing = await ScheduleService._get_existing_shifts_map(db, primary_ids, week_start_date)
+        cross_existing = await ScheduleService._get_existing_shifts_map(db, cross_ids, week_start_date)
+        _subtract_busy_slots(primary_avail, primary_existing)
+        _subtract_busy_slots(cross_avail, cross_existing)
 
         # Load demand heatmap for data-driven peak hour awareness (Faza 2 integration).
         # Wrap in a SAVEPOINT so a failed heatmap query (e.g. missing table) does not
@@ -460,27 +502,24 @@ class ScheduleService:
                     week_start_date,
                 )
 
-        # Persist shifts — if data fails integrity check, fall back to deterministic
+        # Persist shifts. A unique-constraint violation here means the scheduler produced
+        # a slot that conflicts with an existing shift at another location — surface it
+        # as a typed error so the API layer can return a user-friendly 409 with guidance.
+        # Note: we intentionally do NOT auto-retry with expired ORM objects post-rollback;
+        # the old retry path hit MissingGreenlet on lazy user.id access.
         try:
             created_shifts = await ScheduleService._persist_shifts(db, shift_dicts)
-        except Exception:
-            logger.exception(
-                "ScheduleService: failed to persist AI shifts for location %s week %s, retrying with deterministic",
-                location_id,
-                week_start_date,
-            )
+        except IntegrityError as exc:
             await db.rollback()
-            await ScheduleService.delete_schedule(db, location_id, week_start_date)
-            shift_dicts = generate_deterministic_schedule(
-                location_id=location_id,
-                week_start_date=week_start_date,
-                opening_hours_by_day=opening_hours,
-                primary_staff=primary_staff,
-                primary_availability=primary_avail,
-                cross_staff=cross_staff,
-                cross_availability=cross_avail,
+            logger.warning(
+                "ScheduleService: unique-constraint violation persisting shifts for location %s week %s: %s",
+                location_id, week_start_date, exc,
             )
-            created_shifts = await ScheduleService._persist_shifts(db, shift_dicts)
+            raise ScheduleConflictError(
+                "Generarea programului a creat un conflict cu ture existente la alte locații. "
+                "Șterge programele existente pentru această săptămână și regenerează toate locațiile "
+                "în ordine, sau asignează explicit acest personal la locația curentă."
+            ) from exc
 
         return created_shifts
 

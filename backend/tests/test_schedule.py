@@ -707,6 +707,45 @@ async def test_schedule_cross_location_fires_on_uncovered_days(db_session):
     )
 
 
+async def test_regenerating_primary_after_cross_location_assignment(db_session):
+    """Regression: generating B pulls A's staff cross-location; regenerating A must not 500.
+
+    Previously the second generation tried to insert A's primary shifts at the same
+    (user, day, start_time) slot that A's cross-location shift at B already occupied,
+    violating uq_generated_shift_slot. Now primary availability is filtered the same
+    way cross-location availability is, so the conflict is sidestepped.
+    """
+    week_start = date(2026, 4, 6)
+
+    # Location A has primary staff Ana; Location B has NO staff and Mon opening.
+    loc_a = await _build_location(db_session, "Loc A", {"mon-fri": "07:00-21:00"})
+    loc_b = await _build_location(db_session, "Loc B", {"mon": "09:00-17:00"})
+    ana = await _add_staff(db_session, loc_a, "ana_cross@test.com", "Ana")
+    await _add_availability(db_session, ana, week_start, [(d, 7, 15) for d in range(5)])
+    await db_session.commit()
+
+    # Step 1: Generate B first → Ana gets pulled in as cross-location on Monday.
+    b_shifts = await ScheduleService.generate_schedule(
+        db_session, loc_b.id, week_start, use_ai=False
+    )
+    assert b_shifts and all(s.is_cross_location for s in b_shifts)
+    assert any(s.user_id == ana.id and s.day_of_week == 0 for s in b_shifts)
+
+    # Step 2: Generate A — Ana's Monday 07-15 would collide with her cross-location
+    # shift at B. With the fix, her Monday availability is filtered out; remaining
+    # days schedule normally and the insert succeeds without IntegrityError.
+    a_shifts = await ScheduleService.generate_schedule(
+        db_session, loc_a.id, week_start, use_ai=False
+    )
+    assert a_shifts
+    # Monday slot is skipped because Ana is already at B that day.
+    ana_mon_at_a = [s for s in a_shifts if s.user_id == ana.id and s.day_of_week == 0]
+    assert not ana_mon_at_a, "Monday should be skipped at A since Ana is at B that day"
+    # Tue-Fri should have shifts.
+    tue_fri = {s.day_of_week for s in a_shifts if s.user_id == ana.id}
+    assert tue_fri == {1, 2, 3, 4}, f"Expected Tue-Fri coverage at A, got {tue_fri}"
+
+
 async def test_api_empty_schedule_returns_422_with_diagnostic(client, owner_user, db_session):
     """Floreasca-like scenario: own staff exists but has no availability → API returns 422 + Romanian diagnostic."""
     location = Location(
