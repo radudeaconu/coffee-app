@@ -124,6 +124,9 @@ AVAILABILITY_PATTERNS = [
 
 STAFF_PASSWORD = "staff123456"
 
+OWNER_ACCOUNT = ("Owner Coffee Chain", "owner@coffee.app")
+OWNER_PASSWORD = "owner123"
+
 
 def _get_current_monday() -> date:
     today = date.today()
@@ -187,6 +190,22 @@ async def seed():
             print(f"Seeded {created_count} new staff accounts.")
         else:
             print("Staff accounts already exist, skipping.")
+
+        # --- Seed owner account (idempotent) ---
+        owner_name, owner_email = OWNER_ACCOUNT
+        result = await db.execute(select(User).where(User.email == owner_email))
+        if result.scalar_one_or_none():
+            print("Owner account already exists, skipping.")
+        else:
+            owner = User(
+                email=owner_email,
+                hashed_password=get_password_hash(OWNER_PASSWORD),
+                full_name=owner_name,
+                role=UserRole.OWNER,
+            )
+            db.add(owner)
+            await db.flush()
+            print(f"Seeded owner account: {owner_email}")
 
         # --- Seed availability (idempotent — skip if user already has slots for that week) ---
         current_monday = _get_current_monday()
