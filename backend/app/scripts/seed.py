@@ -77,50 +77,60 @@ PRODUCTS = [
     {"name": "Mango Tango", "description": "Mango, pineapple, and coconut milk", "price": 5.50, "category": "smoothie", "image_url": "https://placehold.co/400x300/8B4585/white?text=Mango+Tango"},
 ]
 
-# Staff accounts distributed across 5 locations
-# Each tuple: (full_name, email, location_index)
+# Staff accounts distributed across 5 locations.
+# Each tuple: (full_name, email, location_name). Name-keyed so seeding is
+# independent of LOCATIONS insertion order or alphabetical sort.
+#
+# Each location is set up as a distinct test scenario (see AVAILABILITY_PATTERNS):
+#   - Universitate → happy path (peak coverage + fair distribution)
+#   - Victoriei    → peak-hour stress (wide availability, doubles on peaks)
+#   - Unirii       → sparse availability, forces cross-location fallback
+#   - Romana       → weekend-only crew, Mon–Thu uncovered
+#   - Floreasca    → no availability (exercises empty-schedule diagnostic)
 STAFF_ACCOUNTS = [
-    # 5 to go Universitate (3 staff)
-    ("Ana Popescu", "ana.popescu@coffee.ro", 0),
-    ("Mihai Radu", "mihai.radu@coffee.ro", 0),
-    ("Elena Dinu", "elena.dinu@coffee.ro", 0),
-    # 5 to go Victoriei (2 staff)
-    ("Vlad Tudor", "vlad.tudor@coffee.ro", 1),
-    ("Ioana Marin", "ioana.marin@coffee.ro", 1),
-    # 5 to go Unirii (2 staff)
-    ("Andrei Popa", "andrei.popa@coffee.ro", 2),
-    ("Sofia Lungu", "sofia.lungu@coffee.ro", 2),
-    # 5 to go Romana (2 staff)
-    ("Cristina Balan", "cristina.balan@coffee.ro", 3),
-    ("Dan Gheorghe", "dan.gheorghe@coffee.ro", 3),
-    # 5 to go Floreasca (1 staff)
-    ("Maria Stancu", "maria.stancu@coffee.ro", 4),
+    # Universitate (3 staff) — happy path
+    ("Ana Popescu", "ana.popescu@coffee.ro", "5 to go Universitate"),
+    ("Mihai Radu", "mihai.radu@coffee.ro", "5 to go Universitate"),
+    ("Elena Dinu", "elena.dinu@coffee.ro", "5 to go Universitate"),
+    # Victoriei (3 staff) — peak-hour stress
+    ("Vlad Tudor", "vlad.tudor@coffee.ro", "5 to go Victoriei"),
+    ("Ioana Marin", "ioana.marin@coffee.ro", "5 to go Victoriei"),
+    ("Gabriel Enache", "gabriel.enache@coffee.ro", "5 to go Victoriei"),
+    # Unirii (2 staff) — sparse, cross-location fallback
+    ("Andrei Popa", "andrei.popa@coffee.ro", "5 to go Unirii"),
+    ("Sofia Lungu", "sofia.lungu@coffee.ro", "5 to go Unirii"),
+    # Romana (3 staff) — weekend-only
+    ("Cristina Balan", "cristina.balan@coffee.ro", "5 to go Romana"),
+    ("Dan Gheorghe", "dan.gheorghe@coffee.ro", "5 to go Romana"),
+    ("Paul Iacob", "paul.iacob@coffee.ro", "5 to go Romana"),
+    # Floreasca (1 staff) — no availability set (scenario: empty schedule)
+    ("Maria Stancu", "maria.stancu@coffee.ro", "5 to go Floreasca"),
 ]
 
-# Availability patterns: list of (day_of_week, start_hour, end_hour) per staff index
-# Varied patterns to make scheduling interesting
-AVAILABILITY_PATTERNS = [
-    # Ana - full time Mon-Fri mornings
-    [(0, 7, 15), (1, 7, 15), (2, 7, 15), (3, 7, 15), (4, 7, 15)],
-    # Mihai - afternoons + weekends
-    [(0, 12, 21), (1, 12, 21), (2, 12, 21), (5, 8, 22), (6, 8, 22)],
-    # Elena - part time Mon/Wed/Fri
-    [(0, 9, 17), (2, 9, 17), (4, 9, 17)],
-    # Vlad - evenings + Sat
-    [(1, 15, 21), (3, 15, 21), (4, 15, 21), (5, 10, 22)],
-    # Ioana - full time Mon-Fri
-    [(0, 7, 16), (1, 7, 16), (2, 7, 16), (3, 7, 16), (4, 7, 16)],
-    # Andrei - afternoons Mon-Thu + weekend
-    [(0, 13, 22), (1, 13, 22), (2, 13, 22), (3, 13, 22), (5, 8, 20), (6, 8, 20)],
-    # Sofia - mornings Mon-Wed + Sat
-    [(0, 7, 14), (1, 7, 14), (2, 7, 14), (5, 9, 18)],
-    # Cristina - full time Mon-Fri
-    [(0, 7, 16), (1, 7, 16), (2, 7, 16), (3, 7, 16), (4, 7, 16)],
-    # Dan - afternoons + weekends
-    [(1, 12, 20), (3, 12, 20), (4, 12, 20), (5, 9, 18), (6, 9, 18)],
-    # Maria - mornings Tue-Sat
-    [(1, 8, 15), (2, 8, 15), (3, 8, 15), (4, 8, 15), (5, 9, 18)],
-]
+# Availability patterns keyed by email — list of (day_of_week, start_hour, end_hour).
+# day_of_week: 0=Mon .. 6=Sun. Emails absent from this dict (e.g. Maria) get no slots.
+AVAILABILITY_PATTERNS: dict[str, list[tuple[int, int, int]]] = {
+    # --- Universitate: staggered full-time shifts, each 40h/week, clean peak overlap ---
+    "ana.popescu@coffee.ro": [(0, 7, 15), (1, 7, 15), (2, 7, 15), (3, 7, 15), (4, 7, 15)],
+    "mihai.radu@coffee.ro":  [(0, 13, 21), (1, 13, 21), (2, 13, 21), (3, 13, 21), (4, 13, 21)],
+    "elena.dinu@coffee.ro":  [(0, 9, 17), (1, 9, 17), (2, 9, 17), (3, 9, 17), (4, 9, 17)],
+
+    # --- Victoriei: wide overlapping availability → agent should double up on peaks ---
+    "vlad.tudor@coffee.ro":     [(0, 7, 19), (1, 7, 19), (2, 7, 19), (3, 7, 19), (4, 7, 19)],
+    "ioana.marin@coffee.ro":    [(0, 9, 21), (1, 9, 21), (2, 9, 21), (3, 9, 21), (4, 9, 21)],
+    "gabriel.enache@coffee.ro": [(0, 8, 20), (1, 8, 20), (2, 8, 20), (3, 8, 20), (4, 8, 20)],
+
+    # --- Unirii: only Mon–Thu own coverage → Fri–Sun forces cross-location fallback ---
+    "andrei.popa@coffee.ro": [(0, 7, 15), (1, 7, 15)],
+    "sofia.lungu@coffee.ro": [(2, 7, 15), (3, 7, 15)],
+
+    # --- Romana: weekend-biased crew, Mon–Thu uncovered ---
+    "cristina.balan@coffee.ro": [(4, 7, 15), (5, 9, 17), (6, 9, 17)],
+    "dan.gheorghe@coffee.ro":   [(4, 13, 21), (5, 12, 20), (6, 10, 18)],
+    "paul.iacob@coffee.ro":     [(5, 7, 15), (6, 7, 15)],
+
+    # Floreasca's Maria intentionally omitted — tests the empty-availability diagnostic.
+}
 
 STAFF_PASSWORD = "staff123456"
 
@@ -139,7 +149,7 @@ async def seed():
         result = await db.execute(select(Location).limit(1))
         if result.scalar_one_or_none():
             print("Locations already exist, loading them.")
-            result = await db.execute(select(Location).order_by(Location.name))
+            result = await db.execute(select(Location))
             locations = list(result.scalars().all())
         else:
             locations = []
@@ -150,13 +160,18 @@ async def seed():
             await db.flush()
             print(f"Seeded {len(locations)} locations.")
 
+        # Name-keyed lookup — staff assignment no longer depends on insertion order.
+        locations_by_name: dict[str, Location] = {loc.name: loc for loc in locations}
+
         # --- Seed products (idempotent) ---
         result = await db.execute(select(Product).limit(1))
         if result.scalar_one_or_none():
             print("Products already exist, skipping.")
         else:
+            # Attach products to the Universitate location by default.
+            default_loc = locations_by_name.get("5 to go Universitate", locations[0])
             for prod_data in PRODUCTS:
-                prod_data["location_id"] = locations[0].id
+                prod_data["location_id"] = default_loc.id
                 product = Product(**prod_data)
                 db.add(product)
             await db.flush()
@@ -166,21 +181,26 @@ async def seed():
         hashed_pw = get_password_hash(STAFF_PASSWORD)
         staff_users = []
         created_count = 0
-        for full_name, email, loc_idx in STAFF_ACCOUNTS:
+        for full_name, email, location_name in STAFF_ACCOUNTS:
+            target_location = locations_by_name.get(location_name)
+            if target_location is None:
+                raise RuntimeError(
+                    f"Seed misconfiguration: location '{location_name}' not found for staff {email}"
+                )
             result = await db.execute(select(User).where(User.email == email))
             existing = result.scalar_one_or_none()
             if existing:
                 staff_users.append(existing)
                 # Ensure location_id is set even for existing staff
-                if existing.location_id != locations[loc_idx].id:
-                    existing.location_id = locations[loc_idx].id
+                if existing.location_id != target_location.id:
+                    existing.location_id = target_location.id
             else:
                 user = User(
                     email=email,
                     hashed_password=hashed_pw,
                     full_name=full_name,
                     role=UserRole.STAFF,
-                    location_id=locations[loc_idx].id,
+                    location_id=target_location.id,
                 )
                 db.add(user)
                 staff_users.append(user)
@@ -212,8 +232,10 @@ async def seed():
         weeks = [current_monday, current_monday + timedelta(weeks=1)]
 
         availability_count = 0
-        for i, user in enumerate(staff_users):
-            pattern = AVAILABILITY_PATTERNS[i]
+        for user in staff_users:
+            pattern = AVAILABILITY_PATTERNS.get(user.email, [])
+            if not pattern:
+                continue
             for week_start in weeks:
                 # Check if availability already exists for this user+week
                 result = await db.execute(
