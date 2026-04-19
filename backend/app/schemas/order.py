@@ -40,6 +40,18 @@ class OrderResponse(BaseModel):
     pickup_time: datetime | None = None
     items: list[OrderItemResponse]
     created_at: datetime
+    payment_status: str = "pending"
+    payment_intent_id: str | None = None
+    amount_paid: Decimal = Decimal("0")
+    credit_applied: Decimal = Decimal("0")
+
+
+class OrderCreateResponse(OrderResponse):
+    """Response to POST /orders/. Includes payment intent info when card payment is required."""
+
+    payment_required: bool = False
+    client_secret: str | None = None
+    publishable_key: str | None = None
 
 
 class OrderUpdate(BaseModel):
@@ -61,6 +73,10 @@ class OrderUpdateResponse(BaseModel):
     created_at: datetime
     amount_due: Decimal = Decimal("0")
     credit_added: Decimal = Decimal("0")
+    payment_status: str = "pending"
+    payment_intent_id: str | None = None
+    amount_paid: Decimal = Decimal("0")
+    credit_applied: Decimal = Decimal("0")
 
 
 class OrderStatusUpdate(BaseModel):
