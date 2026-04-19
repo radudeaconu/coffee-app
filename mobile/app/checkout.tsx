@@ -8,6 +8,7 @@ import {
   Alert,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useStripe } from "@stripe/stripe-react-native";
 import { useCart } from "../lib/cart";
 import { sendLocalNotification } from "../lib/notifications";
 import api from "../lib/api";
@@ -40,6 +41,7 @@ export default function CheckoutScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { userCoords } = useUserLocation();
+  const { initPaymentSheet, presentPaymentSheet } = useStripe();
   const [locations, setLocations] = useState<Location[]>([]);
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null);
   const [usedGps, setUsedGps] = useState(false);
@@ -98,6 +100,13 @@ export default function CheckoutScreen() {
         })),
       });
 
+      if (data.payment_required) {
+        const paymentOk = await runPaymentSheet(data);
+        if (!paymentOk) {
+          return;
+        }
+      }
+
       const loc = locations.find((l) => l.id === selectedLocation);
       const shortId = data.id.slice(-6).toUpperCase();
       sendLocalNotification(
@@ -114,6 +123,8 @@ export default function CheckoutScreen() {
           pickupTime: selectedTime,
           pickupDay: dayOffset === 0 ? "Azi" : "Maine",
           total: data.total_amount,
+          paymentStatus: data.payment_status,
+          creditApplied: data.credit_applied,
         },
       });
     } catch (e: any) {
@@ -122,6 +133,35 @@ export default function CheckoutScreen() {
     } finally {
       setPlacing(false);
     }
+  }
+
+  async function runPaymentSheet(orderData: {
+    client_secret: string;
+    publishable_key?: string | null;
+  }): Promise<boolean> {
+    const initRes = await initPaymentSheet({
+      paymentIntentClientSecret: orderData.client_secret,
+      merchantDisplayName: "Coffee Chain",
+      allowsDelayedPaymentMethods: false,
+    });
+    if (initRes.error) {
+      Alert.alert("Eroare plata", initRes.error.message);
+      return false;
+    }
+    const presentRes = await presentPaymentSheet();
+    if (presentRes.error) {
+      // Code "Canceled" means the user dismissed the sheet — don't treat as error.
+      if (presentRes.error.code === "Canceled") {
+        Alert.alert(
+          "Plata anulata",
+          "Comanda nu a fost confirmata. Poti relua plata sau modifica comanda."
+        );
+      } else {
+        Alert.alert("Eroare plata", presentRes.error.message);
+      }
+      return false;
+    }
+    return true;
   }
 
   const selectedLocationObj = locations.find((l) => l.id === selectedLocation);

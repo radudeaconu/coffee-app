@@ -15,9 +15,21 @@ export default function OrderConfirmationScreen() {
     pickupTime: string;
     pickupDay: string;
     total: string;
+    paymentStatus?: string;
+    creditApplied?: string;
   }>();
 
   const shortId = params.orderId?.slice(-6).toUpperCase() || "------";
+  const creditApplied = Number(params.creditApplied ?? 0);
+  const paymentStatus = params.paymentStatus ?? "pending";
+  const paymentLabel =
+    paymentStatus === "paid"
+      ? "Platit"
+      : paymentStatus === "refunded"
+      ? "Rambursat"
+      : paymentStatus === "failed"
+      ? "Plata esuata"
+      : "In procesare";
 
   return (
     <View style={styles.container}>
@@ -56,6 +68,20 @@ export default function OrderConfirmationScreen() {
           <Text style={styles.totalValue}>
             {Number(params.total || 0).toFixed(2)} lei
           </Text>
+        </View>
+        {creditApplied > 0 && (
+          <>
+            <View style={styles.divider} />
+            <View style={styles.row}>
+              <Text style={styles.label}>Credit aplicat</Text>
+              <Text style={styles.value}>-{creditApplied.toFixed(2)} lei</Text>
+            </View>
+          </>
+        )}
+        <View style={styles.divider} />
+        <View style={styles.row}>
+          <Text style={styles.label}>Plata</Text>
+          <Text style={styles.value}>{paymentLabel}</Text>
         </View>
       </View>
 

@@ -12,6 +12,10 @@
       "expo-secure-store",
       ["expo-location", {
         "locationAlwaysAndWhenInUsePermission": "Aplicatia foloseste locatia ta pentru a gasi cea mai apropiata cafenea."
+      }],
+      ["@stripe/stripe-react-native", {
+        "merchantIdentifier": "merchant.ro.coffeechain",
+        "enableGooglePay": false
       }]
     ],
     "splash": {

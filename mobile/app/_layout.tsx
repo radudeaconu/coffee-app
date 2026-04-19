@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import { StripeProvider } from "@stripe/stripe-react-native";
 import { AuthProvider, useAuth } from "../lib/auth";
 import { CartProvider } from "../lib/cart";
 import { ToastProvider } from "../lib/toast";
@@ -9,6 +10,8 @@ import { ThemeProvider, useTheme } from "../lib/theme";
 import { LocationProvider } from "../lib/location";
 import { registerForPushNotifications } from "../lib/notifications";
 import Toast from "../components/toast";
+
+const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "";
 
 function RootNavigator() {
   const { user, isLoading } = useAuth();
@@ -74,16 +77,21 @@ function RootNavigator() {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <LocationProvider>
-        <CartProvider>
-          <ToastProvider>
-            <ThemeProvider>
-              <RootNavigator />
-            </ThemeProvider>
-          </ToastProvider>
-        </CartProvider>
-      </LocationProvider>
-    </AuthProvider>
+    <StripeProvider
+      publishableKey={STRIPE_PUBLISHABLE_KEY}
+      merchantIdentifier="merchant.ro.coffeechain"
+    >
+      <AuthProvider>
+        <LocationProvider>
+          <CartProvider>
+            <ToastProvider>
+              <ThemeProvider>
+                <RootNavigator />
+              </ThemeProvider>
+            </ToastProvider>
+          </CartProvider>
+        </LocationProvider>
+      </AuthProvider>
+    </StripeProvider>
   );
 }
