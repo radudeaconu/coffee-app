@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     # OpenAI
     OPENAI_API_KEY: str = ""
 
+    # Stripe (test mode keys until Stripe live-mode onboarding is complete)
+    STRIPE_SECRET_KEY: str = ""
+    STRIPE_PUBLISHABLE_KEY: str = ""
+    STRIPE_WEBHOOK_SECRET: str = ""
+    STRIPE_CURRENCY: str = "ron"
+
     @property
     def DATABASE_URL(self) -> str:
         return (

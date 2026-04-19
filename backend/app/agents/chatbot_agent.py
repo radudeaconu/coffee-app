@@ -144,7 +144,7 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
                 )
                 for item in items_data
             ]
-            order = await OrderService.create_order(
+            order, _ = await OrderService.create_order(
                 db, user_id,
                 OrderCreate(location_id=uuid.UUID(location_id), items=items),
             )

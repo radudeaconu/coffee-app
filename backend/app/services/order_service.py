@@ -5,29 +5,38 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.order import Order, OrderItem, OrderStatus
+from app.core.config import settings
+from app.models.order import Order, OrderItem, OrderStatus, PaymentStatus
 from app.models.product import Product
 from app.models.user import User
 from app.schemas.order import OrderCreate, OrderUpdate
+from app.services.payment_service import PaymentService
 
 
 class OrderService:
     @staticmethod
-    async def create_order(db: AsyncSession, user_id: uuid.UUID, data: OrderCreate) -> Order:
+    async def create_order(
+        db: AsyncSession, user_id: uuid.UUID, data: OrderCreate
+    ) -> tuple[Order, str | None]:
+        """Create an order and (if card payment is needed) a Stripe PaymentIntent.
+
+        Returns (order, client_secret). client_secret is None when the order is
+        fully covered by credit and no card charge is required.
+        """
         # Look up product prices
         product_ids = [item.product_id for item in data.items]
         result = await db.execute(select(Product).where(Product.id.in_(product_ids)))
         products = {p.id: p for p in result.scalars().all()}
 
-        # Build order items and calculate total
+        # Build order items and calculate gross subtotal
         order_items = []
-        total = Decimal("0")
+        gross = Decimal("0")
         for item in data.items:
             product = products.get(item.product_id)
             if not product:
                 raise ValueError(f"Product {item.product_id} not found")
             unit_price = product.price
-            total += unit_price * item.quantity
+            gross += unit_price * item.quantity
             order_items.append(
                 OrderItem(
                     product_id=item.product_id,
@@ -37,27 +46,48 @@ class OrderService:
                 )
             )
 
-        # Apply credit balance if user has any
+        # Apply credit balance up-front. Debiting immediately prevents
+        # double-spending across concurrent orders; the webhook failure path
+        # restores credit if the card charge never succeeds.
         user_result = await db.execute(select(User).where(User.id == user_id))
         user = user_result.scalar_one_or_none()
         credit_applied = Decimal("0")
         if user and user.credit_balance > 0:
-            credit_applied = min(user.credit_balance, total)
-            total -= credit_applied
+            credit_applied = min(user.credit_balance, gross)
             user.credit_balance -= credit_applied
+
+        amount_due = gross - credit_applied
 
         order = Order(
             user_id=user_id,
             location_id=data.location_id,
-            total_amount=total,
+            total_amount=amount_due,
             pickup_time=data.pickup_time,
             items=order_items,
+            credit_applied=credit_applied,
         )
-        db.add(order)
-        await db.commit()
 
-        # Re-fetch with relationships loaded
-        return await OrderService.get_order(db, order.id)
+        client_secret: str | None = None
+        if amount_due > 0:
+            order.status = OrderStatus.AWAITING_PAYMENT
+            order.payment_status = PaymentStatus.PENDING
+            db.add(order)
+            await db.flush()  # get order.id before creating the PaymentIntent
+            intent = PaymentService.create_payment_intent(
+                amount=amount_due,
+                metadata={"order_id": str(order.id), "user_id": str(user_id)},
+            )
+            order.payment_intent_id = intent["id"]
+            client_secret = intent["client_secret"]
+        else:
+            # Credit covered the full total — no card step needed.
+            order.status = OrderStatus.PENDING
+            order.payment_status = PaymentStatus.PAID
+            db.add(order)
+
+        await db.commit()
+        refreshed = await OrderService.get_order(db, order.id)
+        return refreshed, client_secret
 
     @staticmethod
     async def get_orders(db: AsyncSession, user_id: uuid.UUID) -> list[Order]:

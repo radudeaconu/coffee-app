@@ -1,7 +1,7 @@
 import uuid
 from decimal import Decimal
 
-from tests.conftest import _auth_headers
+from tests.conftest import _auth_headers, _mark_paid
 
 
 async def test_create_order(customer_client, sample_product, sample_location):
@@ -11,7 +11,10 @@ async def test_create_order(customer_client, sample_product, sample_location):
     })
     assert resp.status_code == 201
     data = resp.json()
-    assert data["status"] == "pending"
+    # Customer has no credit, so a card payment is required and order starts in awaiting_payment.
+    assert data["status"] == "awaiting_payment"
+    assert data["payment_required"] is True
+    assert data["client_secret"] is not None
     assert float(data["total_amount"]) == 9.00  # 4.50 * 2
     assert len(data["items"]) == 1
 
@@ -125,6 +128,7 @@ async def test_update_order_items_and_pickup(customer_client, db_session, sample
     assert create_resp.status_code == 201
     order_id = create_resp.json()["id"]
     assert float(create_resp.json()["total_amount"]) == 9.00
+    await _mark_paid(db_session, order_id)
 
     # Update order items to the cheaper product
     resp = await customer_client.put(f"/api/v1/orders/{order_id}", json={
@@ -156,6 +160,7 @@ async def test_update_order_credit_on_lower_total(client, db_session, customer_u
         headers=_auth_headers(customer_user),
     )
     order_id = create_resp.json()["id"]
+    await _mark_paid(db_session, order_id)
 
     # Update to cheaper items: 1x Water = 2.00, diff = -7.00
     resp = await client.put(

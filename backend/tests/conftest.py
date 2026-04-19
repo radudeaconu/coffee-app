@@ -1,14 +1,17 @@
+import uuid
 from collections.abc import AsyncGenerator
 from decimal import Decimal
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.security import create_access_token, get_password_hash
 from app.db.base import Base
 from app.models import *  # noqa: F401,F403 — register all models on Base.metadata
 from app.models.location import Location
+from app.models.order import Order, OrderStatus, PaymentStatus
 from app.models.product import Product
 from app.models.user import User, UserRole
 
@@ -25,6 +28,38 @@ async def clean_tables():
     yield
     async with engine_test.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
+
+
+@pytest.fixture(autouse=True)
+def mock_stripe(monkeypatch):
+    """Stub PaymentService so tests don't require Stripe credentials or network.
+
+    Tests that want to exercise specific Stripe behavior can override this by
+    re-patching inside the test.
+    """
+    from app.services import payment_service as ps
+
+    def fake_intent(amount, metadata):
+        oid = metadata.get("order_id", "xxxxxxxx")
+        return {"id": f"pi_test_{oid[:8]}", "client_secret": f"pi_test_{oid[:8]}_secret_fake"}
+
+    def fake_refund(payment_intent_id, amount=None):
+        return {"id": f"re_test_{payment_intent_id[-8:]}", "status": "succeeded"}
+
+    monkeypatch.setattr(ps.PaymentService, "create_payment_intent", staticmethod(fake_intent))
+    monkeypatch.setattr(ps.PaymentService, "refund", staticmethod(fake_refund))
+
+
+async def _mark_paid(db_session: AsyncSession, order_id) -> None:
+    """Simulate the Stripe success webhook: transition AWAITING_PAYMENT → PENDING + PAID."""
+    if isinstance(order_id, str):
+        order_id = uuid.UUID(order_id)
+    result = await db_session.execute(select(Order).where(Order.id == order_id))
+    order = result.scalar_one()
+    order.status = OrderStatus.PENDING
+    order.payment_status = PaymentStatus.PAID
+    order.amount_paid = order.total_amount
+    await db_session.commit()
 
 
 @pytest.fixture

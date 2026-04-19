@@ -3,20 +3,40 @@ import uuid
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import CurrentUser, DbSession
-from app.schemas.order import OrderCreate, OrderResponse, OrderStatusUpdate, OrderUpdate, OrderUpdateResponse
+from app.core.config import settings
+from app.schemas.order import (
+    OrderCreate,
+    OrderCreateResponse,
+    OrderResponse,
+    OrderStatusUpdate,
+    OrderUpdate,
+    OrderUpdateResponse,
+)
 from app.services.notification_service import NotificationService
 from app.services.order_service import OrderService
+from app.services.payment_service import PaymentError
 
 router = APIRouter()
 
 
-@router.post("/", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=OrderCreateResponse, status_code=status.HTTP_201_CREATED)
 async def create_order(data: OrderCreate, current_user: CurrentUser, db: DbSession):
     try:
-        order = await OrderService.create_order(db, current_user.id, data)
+        order, client_secret = await OrderService.create_order(db, current_user.id, data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    return order
+    except PaymentError as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Payment provider error: {e}",
+        )
+
+    response = OrderCreateResponse.model_validate(order)
+    if client_secret:
+        response.payment_required = True
+        response.client_secret = client_secret
+        response.publishable_key = settings.STRIPE_PUBLISHABLE_KEY or None
+    return response
 
 
 @router.get("/", response_model=list[OrderResponse])
