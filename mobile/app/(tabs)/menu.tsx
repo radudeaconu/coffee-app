@@ -123,13 +123,7 @@ export default function MenuScreen() {
         style={StyleSheet.absoluteFill}
       />
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
-        }
-      >
+      <View style={styles.topSection}>
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.greeting}>
@@ -152,32 +146,35 @@ export default function MenuScreen() {
           </TouchableOpacity>
         </View>
 
-        <View style={[styles.searchCard, { backgroundColor: colors.surface }]}>
-          <Ionicons name="search-outline" size={20} color={colors.textMuted} />
-          <TextInput
-            style={[styles.searchInput, { color: colors.text }]}
-            placeholder="Cauta cafea, ceai, patiserie..."
-            placeholderTextColor={colors.textMuted}
-            value={search}
-            onChangeText={setSearch}
-            returnKeyType="search"
-          />
-          {search.length > 0 && (
-            <Pressable
-              onPress={() => setSearch("")}
-              hitSlop={10}
-              accessibilityLabel="Sterge cautarea"
-              accessibilityRole="button"
-            >
-              <Ionicons name="close-circle" size={20} color={colors.textMuted} />
-            </Pressable>
-          )}
+        <View style={styles.searchRow}>
+          <View style={[styles.searchCard, { backgroundColor: colors.surface }]}>
+            <Ionicons name="search-outline" size={20} color={colors.textMuted} />
+            <TextInput
+              style={[styles.searchInput, { color: colors.text }]}
+              placeholder="Cauta cafea, ceai..."
+              placeholderTextColor={colors.textMuted}
+              value={search}
+              onChangeText={setSearch}
+              returnKeyType="search"
+            />
+            {search.length > 0 && (
+              <Pressable
+                onPress={() => setSearch("")}
+                hitSlop={10}
+                accessibilityLabel="Sterge cautarea"
+                accessibilityRole="button"
+              >
+                <Ionicons name="close-circle" size={20} color={colors.textMuted} />
+              </Pressable>
+            )}
+          </View>
         </View>
 
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.categoryRow}
+          style={styles.categoryScroll}
         >
           {CATEGORIES.map((cat) => (
             <CategoryPill
@@ -191,6 +188,16 @@ export default function MenuScreen() {
           ))}
         </ScrollView>
 
+        <View style={[styles.topDivider, { backgroundColor: colors.border }]} />
+      </View>
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+        }
+      >
         {loading ? (
           <View style={styles.listWrap}>
             <ProductSkeleton colors={colors} isDark={isDark} />
@@ -260,12 +267,15 @@ export default function MenuScreen() {
 function createStyles(colors: ThemeColors, isDark: boolean) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
-    scrollContent: { paddingTop: 60, paddingBottom: 80 },
+    topSection: {
+      paddingTop: 56,
+    },
+    scrollContent: { paddingTop: spacing.md, paddingBottom: 80 },
     header: {
       flexDirection: "row",
       alignItems: "center",
       paddingHorizontal: spacing.lg,
-      marginBottom: spacing.md,
+      marginBottom: spacing.sm,
     },
     greeting: {
       fontSize: 13,
@@ -310,13 +320,16 @@ function createStyles(colors: ThemeColors, isDark: boolean) {
       fontSize: 11,
       fontWeight: "800",
     },
+    searchRow: {
+      paddingHorizontal: spacing.lg,
+      marginBottom: spacing.sm,
+    },
     searchCard: {
       flexDirection: "row",
       alignItems: "center",
       gap: spacing.sm,
-      marginHorizontal: spacing.lg,
       paddingHorizontal: 14,
-      height: 48,
+      height: 46,
       borderRadius: radii.xl,
       shadowColor: "#000",
       shadowOffset: { width: 0, height: 3 },
@@ -331,11 +344,19 @@ function createStyles(colors: ThemeColors, isDark: boolean) {
       fontSize: 15,
       paddingVertical: 0,
     },
+    categoryScroll: {
+      flexGrow: 0,
+    },
     categoryRow: {
       paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
+      paddingVertical: spacing.sm,
       gap: 14,
       alignItems: "flex-start",
+    },
+    topDivider: {
+      height: 1,
+      opacity: 0.4,
+      marginTop: 4,
     },
     listWrap: {
       paddingHorizontal: spacing.md,

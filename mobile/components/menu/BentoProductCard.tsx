@@ -87,6 +87,7 @@ const styles = StyleSheet.create({
   },
   wide: {
     width: "100%",
+    height: 130,
     flexDirection: "row",
   },
   imageWrap: {
@@ -97,7 +98,7 @@ const styles = StyleSheet.create({
   },
   imageWrapWide: {
     width: 130,
-    height: "auto",
+    height: 130,
   },
   image: {
     width: "100%",
@@ -127,6 +128,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    paddingHorizontal: 16,
   },
   name: {
     fontSize: 14,
