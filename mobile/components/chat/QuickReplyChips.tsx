@@ -44,15 +44,22 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     gap: spacing.sm,
     flexDirection: "row",
+    alignItems: "center",
   },
   chip: {
+    height: 34,
     borderWidth: 1,
     borderRadius: radii.pill,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    justifyContent: "center",
+    alignItems: "center",
   },
   chipText: {
     fontSize: 14,
     fontWeight: "500",
+    lineHeight: 18,
+    textAlign: "center",
+    textAlignVertical: "center",
+    includeFontPadding: false,
   },
 });

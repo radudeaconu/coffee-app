@@ -14,6 +14,7 @@ import {
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import api from "../../lib/api";
+import { useCart } from "../../lib/cart";
 import { useTheme, ThemeColors, spacing, radii, cardShadow } from "../../lib/theme";
 
 type Product = {
@@ -37,6 +38,8 @@ export default function MenuScreen() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { getItemCount } = useCart();
+  const cartCount = getItemCount();
   const [products, setProducts] = useState<Product[]>([]);
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
@@ -94,7 +97,17 @@ export default function MenuScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Meniu</Text>
+      <View style={styles.header}>
+        <Text style={styles.title}>Meniu</Text>
+        <TouchableOpacity onPress={() => router.push("/cart")} style={styles.cartButton}>
+          <Ionicons name="cart-outline" size={26} color={colors.primary} />
+          {cartCount > 0 && (
+            <View style={styles.cartBadge}>
+              <Text style={styles.cartBadgeText}>{cartCount}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      </View>
       <View style={styles.searchContainer}>
         <Ionicons name="search-outline" size={20} color={colors.textMuted} style={styles.searchIcon} />
         <TextInput
@@ -165,13 +178,34 @@ export default function MenuScreen() {
 function createStyles(colors: ThemeColors, isDark: boolean) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.background, paddingTop: 60 },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: spacing.lg,
+      marginBottom: 12,
+    },
     title: {
       fontSize: 28,
       fontWeight: "bold",
       color: colors.text,
-      paddingHorizontal: spacing.lg,
-      marginBottom: 12,
     },
+    cartButton: {
+      padding: 4,
+    },
+    cartBadge: {
+      position: "absolute",
+      right: -2,
+      top: -2,
+      backgroundColor: colors.error,
+      borderRadius: 9,
+      minWidth: 18,
+      height: 18,
+      paddingHorizontal: 4,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    cartBadgeText: { color: "#fff", fontSize: 11, fontWeight: "700" },
     searchContainer: {
       flexDirection: "row",
       alignItems: "center",
@@ -183,17 +217,19 @@ function createStyles(colors: ThemeColors, isDark: boolean) {
     },
     searchIcon: { marginRight: spacing.sm },
     searchInput: { flex: 1, paddingVertical: 10, fontSize: 15, color: colors.text },
-    chipRow: { maxHeight: 44, marginBottom: spacing.sm },
-    chipRowContent: { paddingHorizontal: 20, gap: spacing.sm },
+    chipRow: { maxHeight: 52, marginBottom: spacing.sm },
+    chipRowContent: { paddingHorizontal: 20, gap: spacing.sm, alignItems: "center" },
     chip: {
+      height: 36,
       paddingHorizontal: 16,
-      paddingVertical: 8,
       borderRadius: radii.xl,
       backgroundColor: colors.chipBackground,
+      justifyContent: "center",
+      alignItems: "center",
     },
     chipActive: { backgroundColor: colors.chipActiveBackground },
-    chipText: { fontSize: 14, color: colors.text },
-    chipTextActive: { color: colors.chipActiveText, fontWeight: "600" },
+    chipText: { fontSize: 14, fontWeight: "600", color: colors.text, lineHeight: 18 },
+    chipTextActive: { color: colors.chipActiveText },
     list: { padding: spacing.md },
     card: {
       flexDirection: "row",

@@ -52,6 +52,7 @@ function RootNavigator() {
           headerStyle: { backgroundColor: colors.surface },
           headerTitleStyle: { color: colors.text },
           contentStyle: { backgroundColor: colors.background },
+          headerBackTitle: "Inapoi",
         }}
       >
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
