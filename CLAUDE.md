@@ -25,6 +25,8 @@ Nginx routes `/api/*` → backend, `/` → dashboard. SSL via Let's Encrypt with
 
 Nu acumula modificări fără commit+push. Fiecare sesiune de lucru trebuie să se termine cu codul sincronizat pe remote.
 
+> Plățile cu cardul (Stripe, **test mode**): pentru webhook local folosește `stripe listen --forward-to localhost:8000/api/v1/payments/webhook` și pune semnătura primită în `STRIPE_WEBHOOK_SECRET`. Cerințele înainte de live mode sunt în [`TODO_PAYMENTS.md`](TODO_PAYMENTS.md).
+
 ## Revizuire cu Codex după cod complex
 
 **OBLIGATORIU pentru taskuri mari sau logică complexă** (agenți AI, scheduling, autentificare, validări, operații pe baza de date):

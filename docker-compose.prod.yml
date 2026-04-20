@@ -39,6 +39,10 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       DEBUG: "false"
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_CURRENCY: ${STRIPE_CURRENCY:-ron}
     depends_on:
       postgres:
         condition: service_healthy
