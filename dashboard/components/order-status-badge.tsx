@@ -1,4 +1,5 @@
 const statusConfig: Record<string, { label: string; classes: string }> = {
+  awaiting_payment: { label: "Asteapta plata", classes: "bg-orange-100 text-orange-800" },
   pending: { label: "In asteptare", classes: "bg-amber-100 text-amber-800" },
   preparing: { label: "In preparare", classes: "bg-sky-100 text-sky-800" },
   ready: { label: "Gata", classes: "bg-emerald-100 text-emerald-800" },

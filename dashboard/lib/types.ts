@@ -27,12 +27,18 @@ export interface OrderItem {
   customizations: Record<string, unknown> | null;
 }
 
+export type PaymentStatus = "pending" | "paid" | "failed" | "refunded";
+
 export interface Order {
   id: string;
   user_id: string;
   location_id: string;
-  status: "pending" | "preparing" | "ready" | "completed" | "cancelled";
+  status: "awaiting_payment" | "pending" | "preparing" | "ready" | "completed" | "cancelled";
   total_amount: string;
+  payment_status: PaymentStatus;
+  payment_intent_id: string | null;
+  amount_paid: string;
+  credit_applied: string;
   items: OrderItem[];
   created_at: string;
 }

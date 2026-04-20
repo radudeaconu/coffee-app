@@ -4,10 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
 import { Order } from "@/lib/types";
 import OrderStatusBadge from "@/components/order-status-badge";
+import PaymentStatusBadge from "@/components/payment-status-badge";
 import OrderDetailModal from "@/components/order-detail-modal";
 
 const STATUSES = [
   { key: "all", label: "Toate" },
+  { key: "awaiting_payment", label: "Asteapta plata" },
   { key: "pending", label: "In asteptare" },
   { key: "preparing", label: "In preparare" },
   { key: "ready", label: "Gata" },
@@ -107,6 +109,7 @@ export default function OrdersPage() {
                 <th className="px-6 py-3">Produse</th>
                 <th className="px-6 py-3">Total</th>
                 <th className="px-6 py-3">Status</th>
+                <th className="px-6 py-3">Plata</th>
                 <th className="px-6 py-3">Timp</th>
                 <th className="px-6 py-3">Actiune</th>
               </tr>
@@ -120,6 +123,7 @@ export default function OrdersPage() {
                   </td>
                   <td className="px-6 py-3 text-sm font-semibold text-coffee-900">{Number(order.total_amount).toFixed(2)} lei</td>
                   <td className="px-6 py-3"><OrderStatusBadge status={order.status} /></td>
+                  <td className="px-6 py-3"><PaymentStatusBadge status={order.payment_status} /></td>
                   <td className="px-6 py-3 text-sm text-coffee-400">{timeAgo(order.created_at)}</td>
                   <td className="px-6 py-3">
                     {nextAction[order.status] && (
