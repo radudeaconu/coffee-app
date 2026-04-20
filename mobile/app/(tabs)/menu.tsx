@@ -2,20 +2,27 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import {
   View,
   Text,
-  FlatList,
   Image,
   TouchableOpacity,
   ScrollView,
   TextInput,
   StyleSheet,
-  ActivityIndicator,
   RefreshControl,
+  Pressable,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import api from "../../lib/api";
 import { useCart } from "../../lib/cart";
-import { useTheme, ThemeColors, spacing, radii, cardShadow } from "../../lib/theme";
+import { useAuth } from "../../lib/auth";
+import { useToast } from "../../lib/toast";
+import { useTheme, ThemeColors, spacing, radii } from "../../lib/theme";
+import { lightTap, successTap } from "../../lib/haptics";
+import CategoryPill from "../../components/menu/CategoryPill";
+import FeaturedProductCard from "../../components/menu/FeaturedProductCard";
+import BentoProductCard from "../../components/menu/BentoProductCard";
+import ProductSkeleton from "../../components/menu/ProductSkeleton";
 
 type Product = {
   id: string;
@@ -26,20 +33,34 @@ type Product = {
   image_url: string | null;
 };
 
-const CATEGORIES: { key: string; label: string }[] = [
-  { key: "all", label: "Toate" },
-  { key: "coffee", label: "Cafea" },
-  { key: "tea", label: "Ceai" },
-  { key: "pastry", label: "Patiserie" },
-  { key: "smoothie", label: "Smoothie" },
+type IoniconName = React.ComponentProps<typeof Ionicons>["name"];
+
+const CATEGORIES: { key: string; label: string; icon: IoniconName }[] = [
+  { key: "all", label: "Toate", icon: "grid-outline" },
+  { key: "coffee", label: "Cafea", icon: "cafe-outline" },
+  { key: "tea", label: "Ceai", icon: "leaf-outline" },
+  { key: "pastry", label: "Patiserie", icon: "cloud-outline" },
+  { key: "smoothie", label: "Smoothie", icon: "ice-cream-outline" },
 ];
+
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 11) return "Buna dimineata";
+  if (h < 18) return "Buna ziua";
+  return "Buna seara";
+}
 
 export default function MenuScreen() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
+  const { getItemCount, addItem } = useCart();
+  const { user } = useAuth();
+  const { showToast } = useToast();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
-  const { getItemCount } = useCart();
   const cartCount = getItemCount();
+  const firstName = (user?.full_name ?? "").split(" ")[0] || "";
+  const greet = greeting();
+
   const [products, setProducts] = useState<Product[]>([]);
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
@@ -69,181 +90,294 @@ export default function MenuScreen() {
     fetchProducts();
   }
 
-  function renderProduct({ item }: { item: Product }) {
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        onPress={() => router.push(`/product/${item.id}`)}
-      >
-        {item.image_url && (
-          <Image source={{ uri: item.image_url }} style={styles.cardImage} />
-        )}
-        <View style={styles.cardBody}>
-          <Text style={styles.cardName}>{item.name}</Text>
-          {item.description && (
-            <Text style={styles.cardDesc} numberOfLines={2}>
-              {item.description}
-            </Text>
-          )}
-          <Text style={styles.cardPrice}>{Number(item.price).toFixed(2)} lei</Text>
-        </View>
-      </TouchableOpacity>
-    );
+  function handleAdd(p: Product) {
+    addItem({
+      id: p.id,
+      name: p.name,
+      price: Number(p.price),
+      image_url: p.image_url,
+    });
+    successTap();
+    showToast(`${p.name} adaugat in cos`);
   }
 
-  const filtered = search.trim()
-    ? products.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()))
-    : products;
+  function handleCategory(key: string) {
+    if (key === category) return;
+    lightTap();
+    setCategory(key);
+  }
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q ? products.filter((p) => p.name.toLowerCase().includes(q)) : products;
+  }, [products, search]);
+
+  const featured = filtered[0];
+  const rest = filtered.slice(1);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Meniu</Text>
-        <TouchableOpacity onPress={() => router.push("/cart")} style={styles.cartButton}>
-          <Ionicons name="cart-outline" size={26} color={colors.primary} />
-          {cartCount > 0 && (
-            <View style={styles.cartBadge}>
-              <Text style={styles.cartBadgeText}>{cartCount}</Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      </View>
-      <View style={styles.searchContainer}>
-        <Ionicons name="search-outline" size={20} color={colors.textMuted} style={styles.searchIcon} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Cauta..."
-          placeholderTextColor={colors.textMuted}
-          value={search}
-          onChangeText={setSearch}
-        />
-        {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch("")}>
-            <Ionicons name="close-circle" size={20} color={colors.textMuted} />
-          </TouchableOpacity>
-        )}
-      </View>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.chipRow}
-        contentContainerStyle={styles.chipRowContent}
-      >
-        {CATEGORIES.map((cat) => (
-          <TouchableOpacity
-            key={cat.key}
-            style={[styles.chip, category === cat.key && styles.chipActive]}
-            onPress={() => setCategory(cat.key)}
-          >
-            <Text
-              style={[
-                styles.chipText,
-                category === cat.key && styles.chipTextActive,
-              ]}
-            >
-              {cat.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+    <View style={styles.root}>
+      <LinearGradient
+        colors={[colors.background, colors.surface, colors.background]}
+        locations={[0, 0.3, 1]}
+        style={StyleSheet.absoluteFill}
+      />
 
-      {loading ? (
-        <ActivityIndicator
-          size="large"
-          color={colors.primary}
-          style={{ marginTop: 40 }}
-        />
-      ) : (
-        <FlatList
-          data={filtered}
-          keyExtractor={(item) => item.id}
-          renderItem={renderProduct}
-          contentContainerStyle={styles.list}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={colors.primary}
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+        }
+      >
+        <View style={styles.header}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.greeting}>
+              {greet}{firstName ? `, ${firstName}` : ""}
+            </Text>
+            <Text style={styles.title}>Ce bei azi?</Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => router.push("/cart")}
+            style={[styles.cartButton, { backgroundColor: colors.surface }]}
+            accessibilityLabel="Deschide cosul"
+            accessibilityRole="button"
+          >
+            <Ionicons name="bag-handle-outline" size={22} color={colors.primary} />
+            {cartCount > 0 && (
+              <View style={[styles.cartBadge, { backgroundColor: colors.accent }]}>
+                <Text style={styles.cartBadgeText}>{cartCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        <View style={[styles.searchCard, { backgroundColor: colors.surface }]}>
+          <Ionicons name="search-outline" size={20} color={colors.textMuted} />
+          <TextInput
+            style={[styles.searchInput, { color: colors.text }]}
+            placeholder="Cauta cafea, ceai, patiserie..."
+            placeholderTextColor={colors.textMuted}
+            value={search}
+            onChangeText={setSearch}
+            returnKeyType="search"
+          />
+          {search.length > 0 && (
+            <Pressable
+              onPress={() => setSearch("")}
+              hitSlop={10}
+              accessibilityLabel="Sterge cautarea"
+              accessibilityRole="button"
+            >
+              <Ionicons name="close-circle" size={20} color={colors.textMuted} />
+            </Pressable>
+          )}
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.categoryRow}
+        >
+          {CATEGORIES.map((cat) => (
+            <CategoryPill
+              key={cat.key}
+              icon={cat.icon}
+              label={cat.label}
+              active={cat.key === category}
+              onPress={() => handleCategory(cat.key)}
+              colors={colors}
             />
-          }
-          ListEmptyComponent={
-            <Text style={styles.empty}>Nu s-au gasit produse.</Text>
-          }
-        />
-      )}
+          ))}
+        </ScrollView>
+
+        {loading ? (
+          <View style={styles.listWrap}>
+            <ProductSkeleton colors={colors} isDark={isDark} />
+          </View>
+        ) : filtered.length === 0 ? (
+          <View style={styles.empty}>
+            <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceAlt }]}>
+              <Ionicons name="cafe-outline" size={40} color={colors.primary} />
+            </View>
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
+              Nimic pe filtrul asta
+            </Text>
+            <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+              Incearca alta categorie sau reseteaza cautarea
+            </Text>
+            <Pressable
+              onPress={() => {
+                setSearch("");
+                setCategory("all");
+              }}
+              style={[styles.emptyBtn, { backgroundColor: colors.primary }]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.emptyBtnText}>Reseteaza</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.listWrap}>
+            {featured && (
+              <FeaturedProductCard
+                name={featured.name}
+                price={Number(featured.price)}
+                imageUrl={featured.image_url}
+                category={featured.category}
+                onPress={() => router.push(`/product/${featured.id}`)}
+                onAdd={() => handleAdd(featured)}
+                colors={colors}
+              />
+            )}
+
+            <View style={styles.grid}>
+              {rest.map((p, idx) => {
+                const wide = (idx + 1) % 5 === 0;
+                return (
+                  <BentoProductCard
+                    key={p.id}
+                    name={p.name}
+                    price={Number(p.price)}
+                    category={p.category}
+                    imageUrl={p.image_url}
+                    wide={wide}
+                    onPress={() => router.push(`/product/${p.id}`)}
+                    onAdd={() => handleAdd(p)}
+                    colors={colors}
+                    isDark={isDark}
+                  />
+                );
+              })}
+            </View>
+          </View>
+        )}
+      </ScrollView>
     </View>
   );
 }
 
 function createStyles(colors: ThemeColors, isDark: boolean) {
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.background, paddingTop: 60 },
+    root: { flex: 1, backgroundColor: colors.background },
+    scrollContent: { paddingTop: 60, paddingBottom: 80 },
     header: {
       flexDirection: "row",
       alignItems: "center",
-      justifyContent: "space-between",
       paddingHorizontal: spacing.lg,
-      marginBottom: 12,
+      marginBottom: spacing.md,
+    },
+    greeting: {
+      fontSize: 13,
+      color: colors.textMuted,
+      fontWeight: "600",
+      marginBottom: 4,
+      letterSpacing: 0.2,
     },
     title: {
-      fontSize: 28,
-      fontWeight: "bold",
+      fontSize: 30,
+      fontWeight: "800",
       color: colors.text,
+      letterSpacing: -0.5,
     },
     cartButton: {
-      padding: 4,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      justifyContent: "center",
+      alignItems: "center",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: isDark ? 0 : 0.1,
+      shadowRadius: 6,
+      elevation: 3,
+      borderWidth: isDark ? 1 : 0,
+      borderColor: colors.border,
     },
     cartBadge: {
       position: "absolute",
-      right: -2,
       top: -2,
-      backgroundColor: colors.error,
-      borderRadius: 9,
+      right: -2,
       minWidth: 18,
       height: 18,
       paddingHorizontal: 4,
-      justifyContent: "center",
+      borderRadius: 9,
       alignItems: "center",
+      justifyContent: "center",
     },
-    cartBadgeText: { color: "#fff", fontSize: 11, fontWeight: "700" },
-    searchContainer: {
+    cartBadgeText: {
+      color: "#1A0F0A",
+      fontSize: 11,
+      fontWeight: "800",
+    },
+    searchCard: {
       flexDirection: "row",
       alignItems: "center",
-      backgroundColor: colors.inputBackground,
-      borderRadius: radii.md,
-      paddingHorizontal: 12,
+      gap: spacing.sm,
       marginHorizontal: spacing.lg,
-      marginBottom: 12,
-    },
-    searchIcon: { marginRight: spacing.sm },
-    searchInput: { flex: 1, paddingVertical: 10, fontSize: 15, color: colors.text },
-    chipRow: { maxHeight: 52, marginBottom: spacing.sm },
-    chipRowContent: { paddingHorizontal: 20, gap: spacing.sm, alignItems: "center" },
-    chip: {
-      height: 36,
-      paddingHorizontal: 16,
+      paddingHorizontal: 14,
+      height: 48,
       borderRadius: radii.xl,
-      backgroundColor: colors.chipBackground,
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: isDark ? 0 : 0.08,
+      shadowRadius: 8,
+      elevation: 2,
+      borderWidth: isDark ? 1 : 0,
+      borderColor: colors.border,
+    },
+    searchInput: {
+      flex: 1,
+      fontSize: 15,
+      paddingVertical: 0,
+    },
+    categoryRow: {
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+      gap: 14,
+      alignItems: "flex-start",
+    },
+    listWrap: {
+      paddingHorizontal: spacing.md,
+      marginTop: 4,
+    },
+    grid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "space-between",
+    },
+    empty: {
+      marginTop: 48,
+      alignItems: "center",
+      paddingHorizontal: spacing.lg,
+    },
+    emptyIcon: {
+      width: 80,
+      height: 80,
+      borderRadius: 40,
       justifyContent: "center",
       alignItems: "center",
+      marginBottom: 16,
     },
-    chipActive: { backgroundColor: colors.chipActiveBackground },
-    chipText: { fontSize: 14, fontWeight: "600", color: colors.text, lineHeight: 18 },
-    chipTextActive: { color: colors.chipActiveText },
-    list: { padding: spacing.md },
-    card: {
-      flexDirection: "row",
-      backgroundColor: colors.cardBackground,
-      borderRadius: radii.lg,
-      marginBottom: 12,
-      overflow: "hidden",
-      ...cardShadow(isDark),
+    emptyTitle: {
+      fontSize: 18,
+      fontWeight: "700",
+      marginBottom: 6,
     },
-    cardImage: { width: 100, height: 100, backgroundColor: colors.surfaceAlt },
-    cardBody: { flex: 1, padding: 12, justifyContent: "center" },
-    cardName: { fontSize: 16, fontWeight: "600", color: colors.text, marginBottom: 4 },
-    cardDesc: { fontSize: 13, color: colors.textSecondary, marginBottom: 6 },
-    cardPrice: { fontSize: 16, fontWeight: "700", color: colors.primary },
-    empty: { textAlign: "center", color: colors.textMuted, marginTop: 40, fontSize: 14 },
+    emptyText: {
+      fontSize: 14,
+      textAlign: "center",
+      marginBottom: 20,
+    },
+    emptyBtn: {
+      paddingHorizontal: 22,
+      paddingVertical: 12,
+      borderRadius: radii.pill,
+    },
+    emptyBtnText: {
+      color: "#FFFFFF",
+      fontSize: 14,
+      fontWeight: "700",
+    },
   });
 }

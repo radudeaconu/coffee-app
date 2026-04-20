@@ -1,5 +1,6 @@
 import React from "react";
 import { View, Text, ScrollView, StyleSheet } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { ThemeColors, spacing, radii } from "../../lib/theme";
 import { ChatMessage } from "../../lib/chat-types";
 import ProductCard from "./ProductCard";
@@ -15,32 +16,28 @@ export default function ChatBubble({ message, colors, isDark, onProductSelect }:
   const isUser = message.role === "user";
 
   return (
-    <View
-      style={[
-        styles.row,
-        isUser ? styles.rowRight : styles.rowLeft,
-      ]}
-    >
+    <View style={[styles.row, isUser ? styles.rowRight : styles.rowLeft]}>
       <View style={styles.bubbleWrapper}>
-        <View
-          style={[
-            styles.bubble,
-            isUser
-              ? [styles.userBubble, { backgroundColor: colors.primary }]
-              : [styles.assistantBubble, { backgroundColor: colors.surfaceAlt }],
-          ]}
-        >
-          <Text
+        {isUser ? (
+          <LinearGradient
+            colors={[colors.primary, colors.primaryLight]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={[styles.bubble, styles.userBubble]}
+          >
+            <Text style={[styles.text, styles.userText]}>{message.content}</Text>
+          </LinearGradient>
+        ) : (
+          <View
             style={[
-              styles.text,
-              isUser
-                ? styles.userText
-                : [styles.assistantText, { color: colors.text }],
+              styles.bubble,
+              styles.assistantBubble,
+              { backgroundColor: colors.surfaceAlt },
             ]}
           >
-            {message.content}
-          </Text>
-        </View>
+            <Text style={[styles.text, { color: colors.text }]}>{message.content}</Text>
+          </View>
+        )}
 
         {!isUser && message.products && message.products.length > 0 && (
           <ScrollView
@@ -48,6 +45,9 @@ export default function ChatBubble({ message, colors, isDark, onProductSelect }:
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.productsContainer}
             keyboardShouldPersistTaps="handled"
+            decelerationRate="fast"
+            snapToInterval={196}
+            snapToAlignment="start"
           >
             {message.products.map((product) => (
               <ProductCard
@@ -69,7 +69,7 @@ export default function ChatBubble({ message, colors, isDark, onProductSelect }:
             ]}
           >
             <Text style={[styles.orderCreatedText, { color: colors.success }]}>
-              ✓ Comandă plasată!
+              Comanda plasata cu succes
             </Text>
           </View>
         )}
@@ -81,27 +81,21 @@ export default function ChatBubble({ message, colors, isDark, onProductSelect }:
 const styles = StyleSheet.create({
   row: {
     paddingHorizontal: spacing.md,
-    paddingVertical: 4,
+    paddingVertical: 3,
   },
-  rowLeft: {
-    alignItems: "flex-start",
-  },
-  rowRight: {
-    alignItems: "flex-end",
-  },
-  bubbleWrapper: {
-    maxWidth: "80%",
-  },
+  rowLeft: { alignItems: "flex-start" },
+  rowRight: { alignItems: "flex-end" },
+  bubbleWrapper: { maxWidth: "82%" },
   bubble: {
-    borderRadius: radii.lg,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderRadius: radii.xl,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
   },
   userBubble: {
-    borderBottomRightRadius: 4,
+    borderBottomRightRadius: 6,
   },
   assistantBubble: {
-    borderBottomLeftRadius: 4,
+    borderBottomLeftRadius: 6,
   },
   text: {
     fontSize: 15,
@@ -109,11 +103,12 @@ const styles = StyleSheet.create({
   },
   userText: {
     color: "#FFFFFF",
+    fontWeight: "500",
   },
-  assistantText: {},
   productsContainer: {
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.xs,
+    paddingTop: 10,
+    paddingRight: 8,
+    gap: 10,
   },
   orderCreatedCard: {
     marginTop: spacing.sm,
