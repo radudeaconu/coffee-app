@@ -183,7 +183,7 @@ class TestOrderServiceHook:
         user = await _create_user(db_session, "hooky@test.com", UserRole.CUSTOMER, "Hook User")
 
         # Place order via service
-        order, _ = await OrderService.create_order(
+        order, _, _ = await OrderService.create_order(
             db_session, user.id,
             OrderCreate(
                 location_id=location.id,

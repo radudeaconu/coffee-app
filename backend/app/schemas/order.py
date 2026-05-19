@@ -15,6 +15,7 @@ class OrderCreate(BaseModel):
     location_id: uuid.UUID
     items: list[OrderItemCreate] = Field(min_length=1)
     pickup_time: datetime | None = None
+    redemption_code: str | None = None
 
 
 class OrderItemResponse(BaseModel):
@@ -52,6 +53,7 @@ class OrderCreateResponse(OrderResponse):
     payment_required: bool = False
     client_secret: str | None = None
     publishable_key: str | None = None
+    reward_discount: Decimal = Decimal("0")
 
 
 class OrderUpdate(BaseModel):

@@ -10,6 +10,7 @@ from app.core.security import get_password_hash
 from app.db.session import async_session_factory
 from app.models.location import Location
 from app.models.product import Product
+from app.models.reward import Reward, RewardKind
 from app.models.staff_availability import StaffAvailability
 from app.models.user import User, UserRole
 
@@ -261,6 +262,125 @@ async def seed():
             print(f"Seeded {availability_count} availability slots across {len(weeks)} weeks.")
         else:
             print("Availability slots already exist, skipping.")
+
+        # --- Seed rewards catalog (idempotent) ---
+        result = await db.execute(select(Reward).limit(1))
+        if result.scalar_one_or_none():
+            print("Rewards already exist, skipping.")
+        else:
+            products_by_name: dict[str, Product] = {}
+            prod_result = await db.execute(select(Product))
+            for p in prod_result.scalars().all():
+                products_by_name[p.name] = p
+
+            def pids(*names: str) -> list[str]:
+                return [str(products_by_name[n].id) for n in names if n in products_by_name]
+
+            REWARDS = [
+                # ---- SINGLE offers ----
+                {
+                    "name": "Espresso gratis",
+                    "description": "Un shot de espresso pe casa.",
+                    "points_cost": 50,
+                    "kind": RewardKind.SINGLE,
+                    "product_ids": pids("Espresso"),
+                    "sort_order": 1,
+                    "image_url": "https://placehold.co/600x400/6F4E37/white?text=Espresso+Free",
+                },
+                {
+                    "name": "Cappuccino gratis",
+                    "description": "Cappuccino-ul tau preferat, fara cost.",
+                    "points_cost": 80,
+                    "kind": RewardKind.SINGLE,
+                    "product_ids": pids("Cappuccino"),
+                    "sort_order": 2,
+                    "image_url": "https://placehold.co/600x400/6F4E37/white?text=Cappuccino+Free",
+                },
+                {
+                    "name": "Latte gratis",
+                    "description": "Un latte cremos cadou.",
+                    "points_cost": 90,
+                    "kind": RewardKind.SINGLE,
+                    "product_ids": pids("Latte"),
+                    "sort_order": 3,
+                    "image_url": "https://placehold.co/600x400/6F4E37/white?text=Latte+Free",
+                },
+                {
+                    "name": "Croissant gratis",
+                    "description": "Un croissant fraged, perfect cu cafeaua ta.",
+                    "points_cost": 70,
+                    "kind": RewardKind.SINGLE,
+                    "product_ids": pids("Croissant"),
+                    "sort_order": 4,
+                    "image_url": "https://placehold.co/600x400/D4A574/white?text=Croissant+Free",
+                },
+                {
+                    "name": "Muffin gratis",
+                    "description": "Muffin cu ciocolata, ca rasplata.",
+                    "points_cost": 60,
+                    "kind": RewardKind.SINGLE,
+                    "product_ids": pids("Chocolate Muffin"),
+                    "sort_order": 5,
+                    "image_url": "https://placehold.co/600x400/D4A574/white?text=Muffin+Free",
+                },
+                {
+                    "name": "Cold Brew gratis",
+                    "description": "Cold Brew racoritor pentru zilele caniculare.",
+                    "points_cost": 80,
+                    "kind": RewardKind.SINGLE,
+                    "product_ids": pids("Cold Brew"),
+                    "sort_order": 6,
+                    "image_url": "https://placehold.co/600x400/6F4E37/white?text=Cold+Brew+Free",
+                },
+                # ---- BUNDLE offers ----
+                {
+                    "name": "Combo Dimineata",
+                    "description": "Cappuccino + Croissant pentru un start perfect.",
+                    "points_cost": 220,
+                    "kind": RewardKind.BUNDLE,
+                    "product_ids": pids("Cappuccino", "Croissant"),
+                    "sort_order": 10,
+                    "image_url": "https://placehold.co/600x400/6F4E37/white?text=Morning+Combo",
+                },
+                {
+                    "name": "Combo Energie",
+                    "description": "Flat White + Banana Bread, fuel pentru deadline.",
+                    "points_cost": 250,
+                    "kind": RewardKind.BUNDLE,
+                    "product_ids": pids("Flat White", "Banana Bread"),
+                    "sort_order": 11,
+                    "image_url": "https://placehold.co/600x400/6F4E37/white?text=Energy+Combo",
+                },
+                {
+                    "name": "Combo Weekend",
+                    "description": "Mocha + Cinnamon Roll pentru rasfat de weekend.",
+                    "points_cost": 320,
+                    "kind": RewardKind.BUNDLE,
+                    "product_ids": pids("Mocha", "Cinnamon Roll"),
+                    "sort_order": 12,
+                    "image_url": "https://placehold.co/600x400/6F4E37/white?text=Weekend+Combo",
+                },
+                {
+                    "name": "Combo Familie",
+                    "description": "Doua latte + doua croissant pentru voi doi.",
+                    "points_cost": 480,
+                    "kind": RewardKind.BUNDLE,
+                    "product_ids": pids("Latte", "Latte", "Croissant", "Croissant"),
+                    "sort_order": 13,
+                    "image_url": "https://placehold.co/600x400/6F4E37/white?text=Family+Combo",
+                },
+            ]
+
+            added = 0
+            for data in REWARDS:
+                if not data["product_ids"]:
+                    # Skip if the products aren't seeded yet (defensive).
+                    continue
+                reward = Reward(**data)
+                db.add(reward)
+                added += 1
+            await db.commit()
+            print(f"Seeded {added} rewards.")
 
 
 if __name__ == "__main__":

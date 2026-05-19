@@ -10,6 +10,7 @@ from app.api.v1 import (
     orders,
     payments,
     promotions,
+    rewards,
     schedules,
     users,
 )
@@ -27,3 +28,4 @@ api_v1_router.include_router(chat.router, prefix="/chat", tags=["chat"])
 api_v1_router.include_router(forecasts.router, prefix="/forecasts", tags=["forecasts"])
 api_v1_router.include_router(promotions.router, prefix="/promotions", tags=["promotions"])
 api_v1_router.include_router(payments.router, prefix="/payments", tags=["payments"])
+api_v1_router.include_router(rewards.router, prefix="/rewards", tags=["rewards"])

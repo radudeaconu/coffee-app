@@ -22,7 +22,9 @@ router = APIRouter()
 @router.post("/", response_model=OrderCreateResponse, status_code=status.HTTP_201_CREATED)
 async def create_order(data: OrderCreate, current_user: CurrentUser, db: DbSession):
     try:
-        order, client_secret = await OrderService.create_order(db, current_user.id, data)
+        order, client_secret, reward_discount = await OrderService.create_order(
+            db, current_user.id, data
+        )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except PaymentError as e:
@@ -32,6 +34,7 @@ async def create_order(data: OrderCreate, current_user: CurrentUser, db: DbSessi
         )
 
     response = OrderCreateResponse.model_validate(order)
+    response.reward_discount = reward_discount
     if client_secret:
         response.payment_required = True
         response.client_secret = client_secret
