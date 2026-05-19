@@ -23,10 +23,12 @@ export default function OrderConfirmationScreen() {
     total: string;
     paymentStatus?: string;
     creditApplied?: string;
+    rewardDiscount?: string;
   }>();
 
   const shortId = params.orderId?.slice(-6).toUpperCase() || "------";
   const creditApplied = Number(params.creditApplied ?? 0);
+  const rewardDiscount = Number(params.rewardDiscount ?? 0);
   const paymentStatus = params.paymentStatus ?? "pending";
   const paymentLabel =
     paymentStatus === "paid"
@@ -75,6 +77,15 @@ export default function OrderConfirmationScreen() {
             {Number(params.total || 0).toFixed(2)} lei
           </Text>
         </View>
+        {rewardDiscount > 0 && (
+          <>
+            <View style={styles.divider} />
+            <View style={styles.row}>
+              <Text style={styles.label}>Oferta loyalty</Text>
+              <Text style={styles.value}>-{rewardDiscount.toFixed(2)} lei</Text>
+            </View>
+          </>
+        )}
         {creditApplied > 0 && (
           <>
             <View style={styles.divider} />

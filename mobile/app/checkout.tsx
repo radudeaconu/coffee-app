@@ -37,7 +37,7 @@ const TIME_SLOTS = generateTimeSlots();
 
 export default function CheckoutScreen() {
   const router = useRouter();
-  const { items, clearCart, getTotal } = useCart();
+  const { items, clearCart, getTotal, redemption } = useCart();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { userCoords } = useUserLocation();
@@ -98,6 +98,7 @@ export default function CheckoutScreen() {
           product_id: i.id,
           quantity: i.quantity,
         })),
+        ...(redemption ? { redemption_code: redemption.code } : {}),
       });
 
       if (data.payment_required) {
@@ -125,6 +126,7 @@ export default function CheckoutScreen() {
           total: data.total_amount,
           paymentStatus: data.payment_status,
           creditApplied: data.credit_applied,
+          rewardDiscount: data.reward_discount,
         },
       });
     } catch (e: any) {
@@ -259,6 +261,11 @@ export default function CheckoutScreen() {
       </ScrollView>
 
       <View style={styles.footer}>
+        {redemption && (
+          <Text style={styles.redemptionLine}>
+            Oferta {redemption.rewardName} aplicata · cod {redemption.code}
+          </Text>
+        )}
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Total</Text>
           <Text style={styles.summaryAmount}>{getTotal().toFixed(2)} lei</Text>
@@ -356,5 +363,11 @@ function createStyles(colors: ThemeColors) {
     },
     placeButtonDisabled: { opacity: 0.5 },
     placeButtonText: { color: colors.buttonText, fontSize: 18, fontWeight: "600" },
+    redemptionLine: {
+      fontSize: 13,
+      color: colors.success,
+      fontWeight: "600",
+      marginBottom: 6,
+    },
   });
 }

@@ -15,6 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import api from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useCart } from "../lib/cart";
 import { useToast } from "../lib/toast";
 import { lightTap, mediumTap, successTap } from "../lib/haptics";
 import {
@@ -59,6 +60,7 @@ export default function RewardsScreen() {
   const { colors, isDark } = useTheme();
   const router = useRouter();
   const { user, refreshUser } = useAuth();
+  const { applyRedemption } = useCart();
   const { showToast } = useToast();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
@@ -113,13 +115,14 @@ export default function RewardsScreen() {
       const res = await api.post(`/rewards/${pending.id}/redeem`);
       successTap();
       const code: string = res.data.code;
+      const redemptionId: string = res.data.id;
+      // Apply to the cart context directly — the cart screen no longer needs
+      // to read route params to discover the redemption.
+      applyRedemption({ id: redemptionId, code, rewardName: pending.name });
       setPending(null);
       await Promise.all([refreshUser(), fetchAll()]);
-      router.replace({
-        pathname: "/cart",
-        params: { redemptionCode: code, redemptionName: pending.name },
-      });
-      showToast(`Cod activat: ${code}. Aplica la cos.`);
+      router.replace("/cart");
+      showToast(`Oferta ${pending.name} aplicata la cos.`);
     } catch (e: any) {
       const detail = e?.response?.data?.detail ?? "Nu am putut activa oferta.";
       showToast(detail);

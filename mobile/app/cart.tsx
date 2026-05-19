@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -9,14 +9,45 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import api from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { useCart } from "../lib/cart";
+import { useToast } from "../lib/toast";
 import { useTheme, ThemeColors, spacing, radii, cardShadow } from "../lib/theme";
 
 export default function CartScreen() {
   const router = useRouter();
-  const { items, updateQuantity, removeItem, getTotal } = useCart();
+  const {
+    items,
+    updateQuantity,
+    removeItem,
+    getTotal,
+    redemption,
+    clearRedemption,
+  } = useCart();
+  const { refreshUser } = useAuth();
+  const { showToast } = useToast();
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const [removingRedemption, setRemovingRedemption] = useState(false);
+
+  const handleRemoveRedemption = async () => {
+    if (!redemption || removingRedemption) return;
+    setRemovingRedemption(true);
+    // Best-effort cancel — refunds points server-side. We always clear local
+    // state at the end so the user is unblocked even if the request fails
+    // (the redemption will auto-expire after its 7-day TTL anyway).
+    try {
+      await api.post(`/rewards/redemptions/${redemption.id}/cancel`);
+      await refreshUser();
+      showToast("Puncte returnate in cont.");
+    } catch {
+      showToast("Nu am putut anula oferta. Incearca din nou mai tarziu.");
+    } finally {
+      clearRedemption();
+      setRemovingRedemption(false);
+    }
+  };
 
   if (items.length === 0) {
     return (
@@ -69,10 +100,35 @@ export default function CartScreen() {
         contentContainerStyle={styles.list}
       />
       <View style={styles.footer}>
+        {redemption && (
+          <View style={styles.redemptionBanner}>
+            <View style={styles.redemptionIconWrap}>
+              <Ionicons name="gift" size={18} color={colors.accent} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.redemptionTitle}>Oferta aplicata</Text>
+              <Text style={styles.redemptionDetail} numberOfLines={1}>
+                {redemption.rewardName} · cod {redemption.code}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={handleRemoveRedemption}
+              disabled={removingRedemption}
+              hitSlop={8}
+            >
+              <Ionicons name="close-circle" size={22} color={colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+        )}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalAmount}>{getTotal().toFixed(2)} lei</Text>
         </View>
+        {redemption && (
+          <Text style={styles.redemptionFootnote}>
+            Reducerea se aplica automat la plata.
+          </Text>
+        )}
         <TouchableOpacity
           style={styles.orderButton}
           onPress={() => router.push("/checkout")}
@@ -140,5 +196,25 @@ function createStyles(colors: ThemeColors, isDark: boolean) {
       alignItems: "center",
     },
     orderButtonText: { color: colors.buttonText, fontSize: 18, fontWeight: "600" },
+    redemptionBanner: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radii.md,
+      padding: spacing.sm + 2,
+      marginBottom: spacing.md,
+    },
+    redemptionIconWrap: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      backgroundColor: isDark ? "rgba(251,191,36,0.15)" : "rgba(251,191,36,0.2)",
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    redemptionTitle: { fontSize: 13, fontWeight: "700", color: colors.text },
+    redemptionDetail: { fontSize: 12, color: colors.textMuted, marginTop: 1 },
+    redemptionFootnote: { fontSize: 12, color: colors.textMuted, marginBottom: spacing.sm, marginTop: -spacing.sm },
   });
 }
