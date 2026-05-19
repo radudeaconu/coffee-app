@@ -59,6 +59,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="product/[id]" options={{ title: "Produs" }} />
         <Stack.Screen name="cart" options={{ title: "Cos" }} />
+        <Stack.Screen name="rewards" options={{ title: "Magazin puncte" }} />
         <Stack.Screen name="checkout" options={{ title: "Checkout" }} />
         <Stack.Screen name="order-confirmation" options={{ headerShown: false }} />
         <Stack.Screen name="order/[id]" options={{ title: "Detalii comanda" }} />

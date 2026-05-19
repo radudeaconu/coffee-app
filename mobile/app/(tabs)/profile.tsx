@@ -1,11 +1,13 @@
 import { useCallback, useMemo } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "../../lib/auth";
+import { lightTap } from "../../lib/haptics";
 import { useTheme, ThemeColors, ThemeMode, spacing, radii, cardShadow } from "../../lib/theme";
 
 export default function ProfileScreen() {
+  const router = useRouter();
   const { user, signOut, refreshUser } = useAuth();
   const { colors, mode, isDark, setMode } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
@@ -15,6 +17,11 @@ export default function ProfileScreen() {
       refreshUser();
     }, [refreshUser])
   );
+
+  const openRewards = () => {
+    lightTap();
+    router.push("/rewards");
+  };
 
   const themeOptions: { label: string; value: ThemeMode; icon: string }[] = [
     { label: "Sistem", value: "system", icon: "phone-portrait-outline" },
@@ -37,18 +44,22 @@ export default function ProfileScreen() {
         </View>
       </View>
 
-      <View style={styles.loyaltyCard}>
+      <TouchableOpacity
+        style={styles.loyaltyCard}
+        onPress={openRewards}
+        activeOpacity={0.85}
+      >
         <View style={styles.loyaltyHeader}>
           <View style={styles.loyaltyIconWrap}>
             <Ionicons name="star" size={20} color={colors.accent} />
           </View>
           <Text style={styles.loyaltyTitle}>Puncte loyalty</Text>
+          <View style={{ flex: 1 }} />
+          <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
         </View>
         <Text style={styles.loyaltyPoints}>{user?.loyalty_points ?? 0}</Text>
-        <Text style={styles.loyaltyHint}>
-          Castigi 1 punct pentru fiecare leu cheltuit
-        </Text>
-      </View>
+        <Text style={styles.loyaltyCta}>Magazin puncte →</Text>
+      </TouchableOpacity>
 
       {(user?.credit_balance ?? 0) > 0 && (
         <View style={styles.creditCard}>
@@ -159,6 +170,7 @@ function createStyles(colors: ThemeColors, isDark: boolean) {
       marginBottom: 4,
     },
     loyaltyHint: { fontSize: 13, color: colors.textMuted },
+    loyaltyCta: { fontSize: 13, color: colors.primary, fontWeight: "600" },
     creditCard: {
       backgroundColor: colors.surfaceAlt,
       borderRadius: radii.lg,
