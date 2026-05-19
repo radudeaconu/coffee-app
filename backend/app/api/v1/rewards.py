@@ -59,26 +59,40 @@ async def list_rewards(current_user: CurrentUser, db: DbSession):
 
 @router.get("/featured", response_model=FeaturedRewardsResponse)
 async def featured_rewards(current_user: CurrentUser, db: DbSession):
-    """Return up to 2 personalised featured rewards for the current user."""
-    # Phase 2 stub — Phase 3 will replace this with AI scoring.
-    from app.services.reward_service import RewardService as RS
+    """Return up to 2 personalised featured rewards for the current user.
 
-    rewards = await RS.list_active(db)
-    if not rewards:
-        return FeaturedRewardsResponse(points_balance=current_user.loyalty_points, featured=[])
+    Delegates to CustomerIntelligenceAgent which scores the catalog against
+    the user's CustomerProfile (favorite product/category, reachability) and
+    optionally rewrites the copy via LLM. Results are cached in-process for
+    6h per user to bound LLM cost.
+    """
+    from app.agents.customer_intelligence import CustomerIntelligenceAgent
 
-    # Pick the two cheapest active rewards as a deterministic placeholder.
-    sorted_rewards = sorted(rewards, key=lambda r: r.points_cost)[:2]
-    products_by_reward = await RS.hydrate_products(db, sorted_rewards)
-    featured = [
-        _serialize_reward(
+    agent = CustomerIntelligenceAgent()
+    entries = await agent.generate_featured_rewards(db, current_user.id)
+    if not entries:
+        return FeaturedRewardsResponse(
+            points_balance=current_user.loyalty_points, featured=[]
+        )
+
+    rewards_only = [e["reward"] for e in entries]
+    products_by_reward = await RewardService.hydrate_products(db, rewards_only)
+    featured = []
+    for entry in entries:
+        r = entry["reward"]
+        item = _serialize_reward(
             r,
             products_by_reward.get(r.id, []),
             is_featured=True,
-            featured_reason=None,
+            featured_reason=entry.get("reason"),
         )
-        for r in sorted_rewards
-    ]
+        # Override with personalised copy when the agent produced any.
+        if entry.get("personalized_name"):
+            item.name = entry["personalized_name"]
+        if entry.get("personalized_description"):
+            item.description = entry["personalized_description"]
+        featured.append(item)
+
     return FeaturedRewardsResponse(
         points_balance=current_user.loyalty_points,
         featured=featured,

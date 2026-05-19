@@ -9,7 +9,7 @@ Pipeline:
 import logging
 import uuid
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import select
@@ -22,6 +22,14 @@ logger = logging.getLogger(__name__)
 CHURN_MULTIPLIER = 1.5
 # Minimum orders required to compute a meaningful profile
 MIN_ORDERS_FOR_PROFILE = 1
+# How long a featured-rewards selection is reused before being recomputed.
+FEATURED_REWARDS_TTL_SECONDS = 6 * 60 * 60  # 6h
+FEATURED_REWARDS_COUNT = 2
+
+# In-memory cache keyed by user_id → (expires_at, list[FeaturedRewardEntry]).
+# Survives the lifetime of the process; cleared by deploys. Keeps the LLM
+# bill predictable when the rewards screen is opened repeatedly.
+_featured_cache: dict[uuid.UUID, tuple[datetime, list]] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -352,6 +360,181 @@ class CustomerIntelligenceAgent:
                 f"Ne-e dor de tine, {user_name.split()[0]}! "
                 f"Revino și bucură-te de {discount_percent}% reducere la {product_ref} — ofertă valabilă 3 zile."
             )
+
+    async def generate_featured_rewards(
+        self, db: AsyncSession, user_id: uuid.UUID
+    ) -> list[dict]:
+        """Return up to FEATURED_REWARDS_COUNT personalised rewards for a user.
+
+        Each item is a dict: {reward, personalized_name, personalized_description}.
+        Caller is responsible for wrapping into the API response shape.
+        """
+        from app.models.customer_profile import CustomerProfile
+        from app.models.reward import Reward
+        from app.models.user import User
+
+        # Cache hit?
+        cached = _featured_cache.get(user_id)
+        now = datetime.now(timezone.utc)
+        if cached and cached[0] > now:
+            return cached[1]
+
+        # Load active catalog
+        result = await db.execute(select(Reward).where(Reward.is_active == True))  # noqa: E712
+        rewards = list(result.scalars().all())
+        if not rewards:
+            return []
+
+        # Load profile + user
+        prof_result = await db.execute(
+            select(CustomerProfile).where(CustomerProfile.user_id == user_id)
+        )
+        profile = prof_result.scalar_one_or_none()
+        user_result = await db.execute(select(User).where(User.id == user_id))
+        user = user_result.scalar_one_or_none()
+        if not user:
+            return []
+
+        # Deterministic scoring: prefer rewards that include the user's favorite
+        # product or category, prefer rewards that are reachable now, lightly
+        # tie-break by cheaper-first so brand-new users see something attainable.
+        favorite_pid_set: set[str] = set()
+        if profile and profile.favorite_product_ids:
+            favorite_pid_set = {str(p) for p in profile.favorite_product_ids}
+        favorite_category = (profile.favorite_category if profile else None)
+        avg_order_value = (profile.avg_order_value if profile else None) or 0.0
+
+        # Pull product map once for category matching
+        from app.models.product import Product
+
+        all_product_ids: set[uuid.UUID] = set()
+        for r in rewards:
+            for pid in r.product_ids or []:
+                try:
+                    all_product_ids.add(uuid.UUID(pid) if isinstance(pid, str) else pid)
+                except (ValueError, TypeError):
+                    continue
+        prod_result = await db.execute(select(Product).where(Product.id.in_(all_product_ids)))
+        products_by_id: dict[uuid.UUID, Product] = {p.id: p for p in prod_result.scalars().all()}
+
+        def score(reward: Reward) -> float:
+            s = 0.0
+            reward_pids = {str(pid) for pid in (reward.product_ids or [])}
+            # Strong signal: catalog contains the user's favorite product
+            if favorite_pid_set and reward_pids & favorite_pid_set:
+                s += 5.0
+            # Medium signal: category match
+            if favorite_category:
+                for pid in reward.product_ids or []:
+                    try:
+                        key = uuid.UUID(pid) if isinstance(pid, str) else pid
+                    except (ValueError, TypeError):
+                        continue
+                    p = products_by_id.get(key)
+                    if p and p.category == favorite_category:
+                        s += 2.0
+                        break
+            # Reachability boost: reward is affordable right now
+            if user.loyalty_points >= reward.points_cost:
+                s += 1.5
+            # Avg-order-value alignment: bundle rewards for users who spend more
+            if avg_order_value >= 10 and reward.kind.value == "bundle":
+                s += 0.5
+            # Tie-break: cheaper rewards score slightly higher so new users see
+            # something reachable instead of always the most expensive bundle.
+            s += max(0.0, 1.0 - reward.points_cost / 1000.0)
+            return s
+
+        ranked = sorted(rewards, key=score, reverse=True)[:FEATURED_REWARDS_COUNT]
+
+        # Optionally rewrite the copy with the LLM. Falls back to catalog copy.
+        from app.core.config import settings
+
+        entries: list[dict] = []
+        for r in ranked:
+            personalized_name = r.name
+            personalized_description = r.description
+            reason = self._featured_reason(r, profile, products_by_id)
+            if settings.OPENAI_API_KEY:
+                try:
+                    personalized_name, personalized_description = await self._rewrite_reward_copy(
+                        user_name=user.full_name,
+                        profile=profile,
+                        reward=r,
+                        settings=settings,
+                    )
+                except Exception:
+                    logger.exception(
+                        "generate_featured_rewards: LLM rewrite failed for reward %s", r.id
+                    )
+            entries.append(
+                {
+                    "reward": r,
+                    "personalized_name": personalized_name,
+                    "personalized_description": personalized_description,
+                    "reason": reason,
+                }
+            )
+
+        _featured_cache[user_id] = (
+            now + timedelta(seconds=FEATURED_REWARDS_TTL_SECONDS),
+            entries,
+        )
+        return entries
+
+    @staticmethod
+    def _featured_reason(reward, profile, products_by_id) -> str:
+        if not profile:
+            return "Recomandare pentru tine"
+        reward_pids = {str(pid) for pid in (reward.product_ids or [])}
+        if profile.favorite_product_ids:
+            favorites = {str(p) for p in profile.favorite_product_ids}
+            overlap = reward_pids & favorites
+            if overlap:
+                # Resolve a product name for nicer copy.
+                for pid in overlap:
+                    try:
+                        key = uuid.UUID(pid)
+                    except (ValueError, TypeError):
+                        continue
+                    p = products_by_id.get(key)
+                    if p:
+                        return f"Pentru ca iti place {p.name}"
+                return "Bazat pe comenzile tale"
+        if profile.favorite_category:
+            return f"Bazat pe preferinta ta pentru {profile.favorite_category}"
+        return "Recomandare pentru tine"
+
+    async def _rewrite_reward_copy(
+        self, user_name: str, profile, reward, settings
+    ) -> tuple[str, str | None]:
+        """Return (name, description) personalized via LLM. Caller handles errors."""
+        from langchain_openai import ChatOpenAI
+        from langchain_core.messages import HumanMessage, SystemMessage
+
+        llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.7, api_key=settings.OPENAI_API_KEY)
+        first_name = user_name.split()[0] if user_name else "client"
+        segment = profile.segment_label if profile else "client nou"
+        prompt = (
+            "Personalizeaza copy-ul pentru o oferta de fidelizare a unui lant de cafenele.\n"
+            f"Client: {first_name} ({segment})\n"
+            f"Recompensa: {reward.name} - {reward.description or ''}\n"
+            f"Cost: {reward.points_cost} puncte\n\n"
+            "Returneaza pe doua linii: prima linie un titlu scurt (max 40 caractere) "
+            "in romana, a doua linie un subtitlu (max 90 caractere) care explica de ce "
+            "se potriveste cu acest client. Fara emoji."
+        )
+        response = await llm.ainvoke([
+            SystemMessage(content="Esti copywriter pentru un lant de cafenele romanesc."),
+            HumanMessage(content=prompt),
+        ])
+        text = (response.content or "").strip()
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        if not lines:
+            return reward.name, reward.description
+        title = lines[0][:80]
+        subtitle = lines[1][:200] if len(lines) > 1 else reward.description
+        return title, subtitle
 
     async def get_profile_summary(self, db: AsyncSession, user_id: uuid.UUID) -> Optional[str]:
         """Return a human-readable profile summary for the chatbot tool."""
