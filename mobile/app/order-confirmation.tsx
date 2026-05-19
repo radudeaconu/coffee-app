@@ -1,13 +1,19 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useAuth } from "../lib/auth";
 import { useTheme, ThemeColors, spacing, radii, cardShadow } from "../lib/theme";
 
 export default function OrderConfirmationScreen() {
   const router = useRouter();
   const { colors, isDark } = useTheme();
+  const { refreshUser } = useAuth();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
+  useEffect(() => {
+    refreshUser();
+  }, [refreshUser]);
   const params = useLocalSearchParams<{
     orderId: string;
     locationName: string;

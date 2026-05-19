@@ -11,6 +11,7 @@ import {
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import api from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import { useTheme, ThemeColors, spacing, radii, cardShadow } from "../../lib/theme";
 
 type OrderItem = {
@@ -47,6 +48,7 @@ export default function OrdersScreen() {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const router = useRouter();
+  const { refreshUser } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -55,13 +57,16 @@ export default function OrdersScreen() {
     try {
       const { data } = await api.get("/orders/");
       setOrders(data);
+      // Refresh user in parallel so loyalty points / credit balance stay in sync
+      // when a barista flips an order to "completed".
+      refreshUser();
     } catch {
       // silently fail
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [refreshUser]);
 
   useFocusEffect(
     useCallback(() => {

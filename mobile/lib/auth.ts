@@ -20,6 +20,7 @@ type AuthState = {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, fullName: string) => Promise<void>;
   signOut: () => Promise<void>;
+  refreshUser: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthState>({} as AuthState);
@@ -71,9 +72,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   }
 
+  async function refreshUser() {
+    try {
+      const { data } = await api.get("/users/me");
+      setUser(data);
+    } catch {
+      // ignore — keep last known user
+    }
+  }
+
   return React.createElement(
     AuthContext.Provider,
-    { value: { user, token, isLoading, signIn, signUp, signOut } },
+    { value: { user, token, isLoading, signIn, signUp, signOut, refreshUser } },
     children
   );
 }

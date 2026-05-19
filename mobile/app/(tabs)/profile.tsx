@@ -1,13 +1,20 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect } from "expo-router";
 import { useAuth } from "../../lib/auth";
 import { useTheme, ThemeColors, ThemeMode, spacing, radii, cardShadow } from "../../lib/theme";
 
 export default function ProfileScreen() {
-  const { user, signOut } = useAuth();
+  const { user, signOut, refreshUser } = useAuth();
   const { colors, mode, isDark, setMode } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshUser();
+    }, [refreshUser])
+  );
 
   const themeOptions: { label: string; value: ThemeMode; icon: string }[] = [
     { label: "Sistem", value: "system", icon: "phone-portrait-outline" },
