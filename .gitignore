@@ -40,6 +40,14 @@ Thumbs.db
 htmlcov/
 .pytest_cache/
 test.db
+test_debug.db
+*-test.png
+dashboard-*.png
 
 # Alembic
 alembic/versions/*.pyc
+
+# Skills installed via `npx skills add`
+.agents/
+.claude/skills/
+skills-lock.json
