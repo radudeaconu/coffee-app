@@ -64,12 +64,9 @@ function RootNavigator() {
         <Stack.Screen name="order-confirmation" options={{ headerShown: false }} />
         <Stack.Screen name="order/[id]" options={{ title: "Detalii comanda" }} />
         <Stack.Screen name="edit-order/[id]" options={{ title: "Modifica comanda" }} />
-        <Stack.Screen name="agents/profile" options={{ title: "Profil Client" }} />
-        <Stack.Screen name="agents/offers" options={{ title: "Oferte Dinamice" }} />
-        <Stack.Screen name="agents/reactivation" options={{ title: "Anti-Churn" }} />
-        <Stack.Screen name="agents/inventory" options={{ title: "Inventar Predictiv" }} />
-        <Stack.Screen name="agents/shifts" options={{ title: "Planificare Ture" }} />
-        <Stack.Screen name="agents/pricing" options={{ title: "Preturi Dinamice" }} />
+        <Stack.Screen name="agents/profile" options={{ title: "Profilul meu AI" }} />
+        <Stack.Screen name="agents/offers" options={{ title: "Ofertele mele" }} />
+        <Stack.Screen name="agents/reactivation" options={{ title: "Reactivare" }} />
         <Stack.Screen name="map" options={{ title: "Harta Locatii", presentation: "modal" }} />
       </Stack>
       <Toast />
