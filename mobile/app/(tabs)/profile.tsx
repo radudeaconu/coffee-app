@@ -75,6 +75,51 @@ export default function ProfileScreen() {
       )}
 
       <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Insights AI</Text>
+        <View style={styles.insightsList}>
+          {[
+            {
+              icon: "person-circle-outline" as const,
+              label: "Profilul meu AI",
+              desc: "Segment, produse favorite, risc inactivitate",
+              route: "/agents/profile" as const,
+            },
+            {
+              icon: "gift-outline" as const,
+              label: "Ofertele mele",
+              desc: "Promoții personalizate active",
+              route: "/agents/offers" as const,
+            },
+            {
+              icon: "heart-outline" as const,
+              label: "Reactivare",
+              desc: "Oferte de bun-venit înapoi",
+              route: "/agents/reactivation" as const,
+            },
+          ].map((item) => (
+            <TouchableOpacity
+              key={item.route}
+              style={styles.insightRow}
+              onPress={() => {
+                lightTap();
+                router.push(item.route);
+              }}
+              activeOpacity={0.7}
+            >
+              <View style={styles.insightIcon}>
+                <Ionicons name={item.icon} size={20} color={colors.primary} />
+              </View>
+              <View style={styles.insightBody}>
+                <Text style={styles.insightLabel}>{item.label}</Text>
+                <Text style={styles.insightDesc}>{item.desc}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+
+      <View style={styles.section}>
         <Text style={styles.sectionTitle}>Aspect</Text>
         <View style={styles.themeSelector}>
           {themeOptions.map((opt) => (
@@ -247,5 +292,31 @@ function createStyles(colors: ThemeColors, isDark: boolean) {
       marginTop: spacing.sm,
     },
     logoutText: { color: colors.error, fontSize: 16, fontWeight: "600" },
+    insightsList: {
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: radii.md,
+      overflow: "hidden",
+      ...cardShadow(isDark),
+    },
+    insightRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingVertical: 14,
+      paddingHorizontal: spacing.md,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    insightIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.background,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    insightBody: { flex: 1 },
+    insightLabel: { fontSize: 15, fontWeight: "600", color: colors.text },
+    insightDesc: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
   });
 }
