@@ -19,13 +19,20 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    reward_kind = sa.Enum('SINGLE', 'BUNDLE', name='rewardkind')
-    reward_kind.create(op.get_bind(), checkfirst=True)
+    # create_type=False so SQLAlchemy doesn't auto-emit CREATE TYPE again when
+    # the table columns reference these enums — we create them explicitly with
+    # checkfirst=True below. Without this guard, a partial-failure re-run
+    # (or a hand-created type) trips a DuplicateObjectError mid-migration.
+    reward_kind = sa.Enum('SINGLE', 'BUNDLE', name='rewardkind', create_type=False)
+    sa.Enum('SINGLE', 'BUNDLE', name='rewardkind').create(op.get_bind(), checkfirst=True)
 
     redemption_status = sa.Enum(
-        'PENDING', 'APPLIED', 'EXPIRED', 'CANCELLED', name='redemptionstatus'
+        'PENDING', 'APPLIED', 'EXPIRED', 'CANCELLED',
+        name='redemptionstatus', create_type=False,
     )
-    redemption_status.create(op.get_bind(), checkfirst=True)
+    sa.Enum(
+        'PENDING', 'APPLIED', 'EXPIRED', 'CANCELLED', name='redemptionstatus'
+    ).create(op.get_bind(), checkfirst=True)
 
     op.create_table(
         'rewards',
