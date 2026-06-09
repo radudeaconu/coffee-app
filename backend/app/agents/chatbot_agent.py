@@ -144,10 +144,19 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
                 )
                 for item in items_data
             ]
-            order, _ = await OrderService.create_order(
+            # OrderService.create_order returns (order, client_secret, reward_discount).
+            # client_secret is set when a Stripe charge is needed; None when the
+            # order is fully covered by credit/loyalty.
+            order, client_secret, _ = await OrderService.create_order(
                 db, user_id,
                 OrderCreate(location_id=uuid.UUID(location_id), items=items),
             )
+            if client_secret:
+                return (
+                    f"Comanda a fost creata! "
+                    f"Nr. comanda: {order.id}, Total: {order.total_amount} lei. "
+                    f"Mergi in tab-ul Comenzi pentru a confirma plata."
+                )
             return (
                 f"Comanda a fost plasata cu succes! "
                 f"Nr. comanda: {order.id}, Total: {order.total_amount} lei"
@@ -165,7 +174,7 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
         """Get the customer's behavioral profile: favorite products, preferred hours, churn risk."""
         from app.agents.customer_intelligence import CustomerIntelligenceAgent
         agent = CustomerIntelligenceAgent()
-        summary = await agent.get_profile_summary(db, uid)
+        summary = await agent.get_profile_summary(db, user_id)
         if not summary:
             return "Nu am date de profil pentru acest client încă."
         return summary

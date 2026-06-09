@@ -206,3 +206,58 @@ async def test_chat_multiple_messages(customer_client, monkeypatch):
         assert "conversation_id" in data
 
     assert call_count == 2
+
+
+# ---------------------------------------------------------------------------
+# 8. place_order tool — directly invoke the closure that the LLM calls
+# ---------------------------------------------------------------------------
+
+async def test_chatbot_place_order_tool_creates_order_and_handles_payment(
+    db_session, customer_user, sample_location, sample_product
+):
+    """Regression: place_order must correctly unpack the 3-tuple returned by
+    OrderService.create_order and surface a payment-confirmation message when
+    Stripe needs to charge the card.
+    """
+    import json as _json
+    from app.agents.chatbot_agent import _build_tools
+
+    tools = _build_tools(db_session, customer_user.id)
+    place_order = next(t for t in tools if t.name == "place_order")
+
+    items_json = _json.dumps(
+        [{"product_id": str(sample_product.id), "quantity": 2}]
+    )
+    result = await place_order.ainvoke(
+        {"location_id": str(sample_location.id), "items_json": items_json}
+    )
+
+    # The tool should not return an unpacking error, a NameError, or any
+    # other generic exception text.
+    lowered = result.lower()
+    assert "eroare" not in lowered or "comanda a fost" in lowered, (
+        f"place_order returned an error: {result!r}"
+    )
+    assert "nr. comanda" in lowered
+    # Sample product is 4.50 lei x 2 = 9.00 lei → Stripe path → payment hint
+    assert "tab-ul comenzi" in lowered or "plata" in lowered, (
+        f"Missing payment confirmation hint in: {result!r}"
+    )
+
+
+async def test_chatbot_place_order_tool_handles_invalid_product(
+    db_session, customer_user, sample_location
+):
+    """Invalid product id surfaces a clean 'Date invalide' message."""
+    import json as _json
+    import uuid as _uuid
+    from app.agents.chatbot_agent import _build_tools
+
+    tools = _build_tools(db_session, customer_user.id)
+    place_order = next(t for t in tools if t.name == "place_order")
+
+    items_json = _json.dumps([{"product_id": str(_uuid.uuid4()), "quantity": 1}])
+    result = await place_order.ainvoke(
+        {"location_id": str(sample_location.id), "items_json": items_json}
+    )
+    assert "date invalide" in result.lower() or "not found" in result.lower()
