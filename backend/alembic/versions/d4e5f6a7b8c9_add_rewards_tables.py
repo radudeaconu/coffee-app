@@ -9,6 +9,7 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import JSON, UUID
 
 
@@ -19,20 +20,40 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # create_type=False so SQLAlchemy doesn't auto-emit CREATE TYPE again when
-    # the table columns reference these enums — we create them explicitly with
-    # checkfirst=True below. Without this guard, a partial-failure re-run
-    # (or a hand-created type) trips a DuplicateObjectError mid-migration.
-    reward_kind = sa.Enum('SINGLE', 'BUNDLE', name='rewardkind', create_type=False)
-    sa.Enum('SINGLE', 'BUNDLE', name='rewardkind').create(op.get_bind(), checkfirst=True)
+    # Create the ENUM types via raw SQL with PG's IF NOT EXISTS guard. We do
+    # NOT rely on SQLAlchemy's checkfirst / create_type=False — postgresql.ENUM
+    # bypasses both via its overriding _on_table_create when the type is
+    # detached from MetaData (which is the case in Alembic migrations). Raw
+    # DO blocks are the only fully idempotent path that survives a
+    # partial-failure retry.
+    op.execute(
+        """
+        DO $$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'rewardkind') THEN
+                CREATE TYPE rewardkind AS ENUM ('SINGLE', 'BUNDLE');
+            END IF;
+        END $$;
+        """
+    )
+    op.execute(
+        """
+        DO $$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'redemptionstatus') THEN
+                CREATE TYPE redemptionstatus AS ENUM ('PENDING', 'APPLIED', 'EXPIRED', 'CANCELLED');
+            END IF;
+        END $$;
+        """
+    )
 
-    redemption_status = sa.Enum(
+    # create_type=False tells the postgresql.ENUM column type NOT to emit
+    # CREATE TYPE when the table is built — the types are already in place.
+    reward_kind = postgresql.ENUM(
+        'SINGLE', 'BUNDLE', name='rewardkind', create_type=False,
+    )
+    redemption_status = postgresql.ENUM(
         'PENDING', 'APPLIED', 'EXPIRED', 'CANCELLED',
         name='redemptionstatus', create_type=False,
     )
-    sa.Enum(
-        'PENDING', 'APPLIED', 'EXPIRED', 'CANCELLED', name='redemptionstatus'
-    ).create(op.get_bind(), checkfirst=True)
 
     op.create_table(
         'rewards',
@@ -73,5 +94,5 @@ def downgrade() -> None:
     op.drop_index('ix_reward_redemptions_user_id', table_name='reward_redemptions')
     op.drop_table('reward_redemptions')
     op.drop_table('rewards')
-    sa.Enum(name='redemptionstatus').drop(op.get_bind(), checkfirst=True)
-    sa.Enum(name='rewardkind').drop(op.get_bind(), checkfirst=True)
+    op.execute("DROP TYPE IF EXISTS redemptionstatus")
+    op.execute("DROP TYPE IF EXISTS rewardkind")
