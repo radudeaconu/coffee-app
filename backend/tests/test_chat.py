@@ -216,13 +216,14 @@ async def test_chatbot_place_order_tool_creates_order_and_handles_payment(
     db_session, customer_user, sample_location, sample_product
 ):
     """Regression: place_order must correctly unpack the 3-tuple returned by
-    OrderService.create_order and surface a payment-confirmation message when
-    Stripe needs to charge the card.
+    OrderService.create_order, surface a payment-confirmation message when
+    Stripe needs to charge the card, and populate payment_state so the
+    chatbot can forward client_secret back to the mobile app.
     """
     import json as _json
     from app.agents.chatbot_agent import _build_tools
 
-    tools = _build_tools(db_session, customer_user.id)
+    tools, payment_state = _build_tools(db_session, customer_user.id)
     place_order = next(t for t in tools if t.name == "place_order")
 
     items_json = _json.dumps(
@@ -232,17 +233,17 @@ async def test_chatbot_place_order_tool_creates_order_and_handles_payment(
         {"location_id": str(sample_location.id), "items_json": items_json}
     )
 
-    # The tool should not return an unpacking error, a NameError, or any
-    # other generic exception text.
     lowered = result.lower()
     assert "eroare" not in lowered or "comanda a fost" in lowered, (
         f"place_order returned an error: {result!r}"
     )
     assert "nr. comanda" in lowered
-    # Sample product is 4.50 lei x 2 = 9.00 lei → Stripe path → payment hint
-    assert "tab-ul comenzi" in lowered or "plata" in lowered, (
-        f"Missing payment confirmation hint in: {result!r}"
-    )
+    assert "plata" in lowered, f"Missing payment hint in: {result!r}"
+
+    # And payment_state was populated for the chatbot to send to mobile
+    assert payment_state.get("client_secret"), "client_secret not captured"
+    assert payment_state.get("order_id"), "order_id not captured"
+    assert payment_state.get("amount"), "amount not captured"
 
 
 async def test_chatbot_place_order_tool_handles_invalid_product(
@@ -253,7 +254,7 @@ async def test_chatbot_place_order_tool_handles_invalid_product(
     import uuid as _uuid
     from app.agents.chatbot_agent import _build_tools
 
-    tools = _build_tools(db_session, customer_user.id)
+    tools, _ = _build_tools(db_session, customer_user.id)
     place_order = next(t for t in tools if t.name == "place_order")
 
     items_json = _json.dumps([{"product_id": str(_uuid.uuid4()), "quantity": 1}])

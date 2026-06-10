@@ -10,7 +10,7 @@ from typing import Any, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.schemas.chat import ChatResponse
+from app.schemas.chat import ChatResponse, PaymentRequired
 
 logger = logging.getLogger(__name__)
 
@@ -57,14 +57,24 @@ def _get_or_create_history(user_id_str: str) -> list:
     return _conversations[user_id_str]["messages"]
 
 
-def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
-    """Build LangChain tools with closures capturing db and user_id."""
+def _build_tools(
+    db: AsyncSession, user_id: uuid.UUID
+) -> tuple[list, dict]:
+    """Build LangChain tools with closures capturing db and user_id.
+
+    Returns ``(tools, payment_state)``. ``payment_state`` is a dict the
+    place_order closure fills with ``order_id``/``client_secret``/``amount``
+    when a Stripe charge is required, so ChatbotAgent.chat() can forward
+    it back to the mobile app and trigger PaymentSheet inline.
+    """
     from langchain_core.tools import tool
 
     from app.schemas.order import OrderCreate, OrderItemCreate
     from app.services.location_service import LocationService
     from app.services.menu_service import MenuService
     from app.services.order_service import OrderService
+
+    payment_state: dict = {}
 
     @tool
     async def get_menu(category: str = "") -> str:
@@ -152,10 +162,15 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
                 OrderCreate(location_id=uuid.UUID(location_id), items=items),
             )
             if client_secret:
+                # Hand the secret back to ChatbotAgent.chat so the mobile app
+                # can launch PaymentSheet inline in the conversation.
+                payment_state["order_id"] = str(order.id)
+                payment_state["client_secret"] = client_secret
+                payment_state["amount"] = str(order.total_amount)
                 return (
                     f"Comanda a fost creata! "
                     f"Nr. comanda: {order.id}, Total: {order.total_amount} lei. "
-                    f"Mergi in tab-ul Comenzi pentru a confirma plata."
+                    f"Confirma plata cu cardul direct in chat."
                 )
             return (
                 f"Comanda a fost plasata cu succes! "
@@ -179,7 +194,15 @@ def _build_tools(db: AsyncSession, user_id: uuid.UUID) -> list:
             return "Nu am date de profil pentru acest client încă."
         return summary
 
-    return [get_menu, get_order_history, get_locations, suggest_nearest_location, place_order, get_customer_profile]
+    tools = [
+        get_menu,
+        get_order_history,
+        get_locations,
+        suggest_nearest_location,
+        place_order,
+        get_customer_profile,
+    ]
+    return tools, payment_state
 
 
 def _extract_order_created(output: str) -> Optional[dict]:
@@ -242,7 +265,7 @@ class ChatbotAgent:
         )
 
         uid = user_id if isinstance(user_id, uuid.UUID) else uuid.UUID(user_id_str)
-        lc_tools = _build_tools(db, uid)
+        lc_tools, payment_state = _build_tools(db, uid)
         tool_map = {t.name: t for t in lc_tools}
         llm_with_tools = llm.bind_tools(lc_tools)
 
@@ -295,10 +318,15 @@ class ChatbotAgent:
         order_created = _extract_order_created(output)
         suggested_replies = _default_suggested_replies(output)
 
+        payment_required = (
+            PaymentRequired(**payment_state) if payment_state else None
+        )
+
         return ChatResponse(
             conversation_id=user_id_str,
             message=output,
             suggested_replies=suggested_replies,
             products=None,
             order_created=order_created,
+            payment_required=payment_required,
         )

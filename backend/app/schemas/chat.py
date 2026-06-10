@@ -18,12 +18,25 @@ class ChatRequest(BaseModel):
     user_longitude: float | None = None
 
 
+class PaymentRequired(BaseModel):
+    """Sent when a chatbot-placed order needs a Stripe charge.
+
+    The mobile chatbot uses ``client_secret`` to launch the PaymentSheet
+    inline — the user pays without leaving the conversation.
+    """
+
+    order_id: str
+    client_secret: str
+    amount: str
+
+
 class ChatResponse(BaseModel):
     conversation_id: str
     message: str
     suggested_replies: Optional[list[str]] = None
     products: Optional[list[ProductInfo]] = None
     order_created: Optional[dict] = None
+    payment_required: Optional[PaymentRequired] = None
 
     @field_validator("conversation_id", mode="before")
     @classmethod

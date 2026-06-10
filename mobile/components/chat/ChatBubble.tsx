@@ -61,7 +61,7 @@ export default function ChatBubble({ message, colors, isDark, onProductSelect }:
           </ScrollView>
         )}
 
-        {!isUser && message.orderCreated && (
+        {!isUser && message.orderCreated && !message.paymentStatus && (
           <View
             style={[
               styles.orderCreatedCard,
@@ -73,9 +73,70 @@ export default function ChatBubble({ message, colors, isDark, onProductSelect }:
             </Text>
           </View>
         )}
+
+        {!isUser && message.paymentStatus && (
+          <View
+            style={[
+              styles.orderCreatedCard,
+              paymentStatusStyle(message.paymentStatus, colors),
+            ]}
+          >
+            <Text
+              style={[
+                styles.orderCreatedText,
+                { color: paymentStatusTextColor(message.paymentStatus, colors) },
+              ]}
+            >
+              {paymentStatusLabel(message.paymentStatus)}
+            </Text>
+          </View>
+        )}
       </View>
     </View>
   );
+}
+
+function paymentStatusLabel(status: NonNullable<ChatMessage["paymentStatus"]>): string {
+  switch (status) {
+    case "pending":
+      return "Astept confirmarea platii…";
+    case "success":
+      return "Plata confirmata — comanda e in pregatire";
+    case "cancelled":
+      return "Plata anulata — comanda nu a fost confirmata";
+    case "failed":
+      return "Plata esuata — reincearca din tab-ul Comenzi";
+  }
+}
+
+function paymentStatusStyle(
+  status: NonNullable<ChatMessage["paymentStatus"]>,
+  colors: ThemeColors
+) {
+  switch (status) {
+    case "success":
+      return { backgroundColor: colors.successLight, borderColor: colors.success };
+    case "pending":
+      return { backgroundColor: colors.surface, borderColor: colors.border };
+    case "cancelled":
+    case "failed":
+      return { backgroundColor: colors.surface, borderColor: colors.error };
+  }
+}
+
+function paymentStatusTextColor(
+  status: NonNullable<ChatMessage["paymentStatus"]>,
+  colors: ThemeColors
+): string {
+  switch (status) {
+    case "success":
+      return colors.success;
+    case "pending":
+      return colors.textSecondary;
+    case "cancelled":
+    case "failed":
+      return colors.error;
+  }
 }
 
 const styles = StyleSheet.create({

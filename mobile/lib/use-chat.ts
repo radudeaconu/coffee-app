@@ -1,6 +1,6 @@
-import { useState, useCallback } from "react";
+import { useCallback, useState } from "react";
 import api from "./api";
-import { ChatMessage, ChatApiResponse } from "./chat-types";
+import { ChatApiResponse, ChatMessage, PaymentRequired } from "./chat-types";
 import { useUserLocation } from "./location";
 
 const WELCOME: ChatMessage = {
@@ -10,13 +10,23 @@ const WELCOME: ChatMessage = {
   timestamp: new Date(),
 };
 
-export function useChat() {
+export type PaymentOutcome = "success" | "failed" | "cancelled";
+
+type UseChatOptions = {
+  onPaymentRequired?: (info: PaymentRequired) => Promise<PaymentOutcome>;
+  onPaymentResolved?: (outcome: PaymentOutcome, orderId: string) => void;
+};
+
+export function useChat(options: UseChatOptions = {}) {
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME]);
   const [isLoading, setIsLoading] = useState(false);
   const [suggestedReplies, setSuggestedReplies] = useState<string[]>([
     "Arată meniul", "Recomandă-mi ceva", "Vreau să comand"
   ]);
   const { userCoords } = useUserLocation();
+
+  const onPaymentRequired = options.onPaymentRequired;
+  const onPaymentResolved = options.onPaymentResolved;
 
   const sendMessage = useCallback(async (text: string) => {
     if (!text.trim() || isLoading) return;
@@ -32,6 +42,9 @@ export function useChat() {
     setIsLoading(true);
     setSuggestedReplies([]);
 
+    let assistantId: string | null = null;
+    let paymentInfo: PaymentRequired | null = null;
+
     try {
       const res = await api.post<ChatApiResponse>("/chat/", {
         message: text.trim(),
@@ -39,16 +52,19 @@ export function useChat() {
         user_longitude: userCoords?.longitude ?? null,
       });
       const data = res.data;
+      assistantId = (Date.now() + 1).toString();
       const assistantMsg: ChatMessage = {
-        id: (Date.now() + 1).toString(),
+        id: assistantId,
         role: "assistant",
         content: data.message,
         products: data.products ?? undefined,
         orderCreated: data.order_created ?? undefined,
+        paymentStatus: data.payment_required ? "pending" : undefined,
         timestamp: new Date(),
       };
       setMessages(prev => [...prev, assistantMsg]);
       setSuggestedReplies(data.suggested_replies ?? []);
+      paymentInfo = data.payment_required;
     } catch (error: any) {
       const errMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
@@ -60,7 +76,20 @@ export function useChat() {
     } finally {
       setIsLoading(false);
     }
-  }, [isLoading]);
+
+    // Hand off to Stripe AFTER the assistant message renders, so the user
+    // sees the bot's confirmation before the payment sheet pops up.
+    if (paymentInfo && onPaymentRequired && assistantId) {
+      const outcome = await onPaymentRequired(paymentInfo);
+      const finalAssistantId = assistantId;
+      setMessages(prev =>
+        prev.map(m =>
+          m.id === finalAssistantId ? { ...m, paymentStatus: outcome } : m
+        )
+      );
+      onPaymentResolved?.(outcome, paymentInfo.order_id);
+    }
+  }, [isLoading, userCoords, onPaymentRequired, onPaymentResolved]);
 
   const clearChat = useCallback(() => {
     setMessages([WELCOME]);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -14,10 +14,13 @@ import {
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
+import { useStripe } from "@stripe/stripe-react-native";
 import { useTheme, ThemeColors, spacing, radii } from "../../lib/theme";
-import { useChat } from "../../lib/use-chat";
-import { ChatMessage } from "../../lib/chat-types";
-import { lightTap, mediumTap } from "../../lib/haptics";
+import { useChat, PaymentOutcome } from "../../lib/use-chat";
+import { ChatMessage, PaymentRequired } from "../../lib/chat-types";
+import { lightTap, mediumTap, successTap } from "../../lib/haptics";
+import { useAuth } from "../../lib/auth";
+import { useToast } from "../../lib/toast";
 import ChatBubble from "../../components/chat/ChatBubble";
 import TypingIndicator from "../../components/chat/TypingIndicator";
 import QuickReplyChips from "../../components/chat/QuickReplyChips";
@@ -26,7 +29,51 @@ import ChatHero from "../../components/chat/ChatHero";
 export default function AIScreen() {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
-  const { messages, isLoading, suggestedReplies, sendMessage, clearChat } = useChat();
+  const { initPaymentSheet, presentPaymentSheet } = useStripe();
+  const { refreshUser } = useAuth();
+  const { showToast } = useToast();
+
+  const handlePaymentRequired = useCallback(
+    async (info: PaymentRequired): Promise<PaymentOutcome> => {
+      const initRes = await initPaymentSheet({
+        paymentIntentClientSecret: info.client_secret,
+        merchantDisplayName: "Coffee Chain",
+        allowsDelayedPaymentMethods: false,
+      });
+      if (initRes.error) {
+        showToast(`Eroare la initializarea platii: ${initRes.error.message}`);
+        return "failed";
+      }
+      const presentRes = await presentPaymentSheet();
+      if (presentRes.error) {
+        if (presentRes.error.code === "Canceled") {
+          showToast("Plata anulata");
+          return "cancelled";
+        }
+        showToast(`Eroare plata: ${presentRes.error.message}`);
+        return "failed";
+      }
+      successTap();
+      showToast("Plata confirmata! Comanda ta e in pregatire.");
+      return "success";
+    },
+    [initPaymentSheet, presentPaymentSheet, showToast]
+  );
+
+  const handlePaymentResolved = useCallback(
+    (outcome: PaymentOutcome) => {
+      if (outcome === "success") {
+        // Loyalty points / credit may have changed; refresh on success only.
+        refreshUser();
+      }
+    },
+    [refreshUser]
+  );
+
+  const { messages, isLoading, suggestedReplies, sendMessage, clearChat } = useChat({
+    onPaymentRequired: handlePaymentRequired,
+    onPaymentResolved: handlePaymentResolved,
+  });
   const [inputText, setInputText] = useState("");
   const inputRef = useRef<TextInput>(null);
 
