@@ -42,20 +42,22 @@ docker compose -f $COMPOSE_FILE run --rm --entrypoint "\
   rm -rf /etc/letsencrypt/archive/$DOMAIN && \
   rm -rf /etc/letsencrypt/renewal/$DOMAIN.conf" certbot
 
-echo "==> Requesting real certificate from Let's Encrypt..."
-# Use standalone mode since nginx may have issues after cert deletion
-docker compose -f $COMPOSE_FILE stop nginx
-
-docker compose -f $COMPOSE_FILE run --rm -p 80:80 --entrypoint "\
-  certbot certonly --standalone \
+echo "==> Requesting real certificate from Let's Encrypt (webroot)..."
+# Webroot mode: nginx stays UP and serves the ACME challenge from
+# /var/www/certbot. This records "authenticator = webroot" in the renewal
+# config, so the certbot auto-renew loop keeps working while nginx holds
+# port 80. (Standalone would try to bind port 80 against the running nginx
+# and fail on every renewal — the reason the cert expired the first time.)
+docker compose -f $COMPOSE_FILE run --rm --entrypoint "\
+  certbot certonly --webroot -w /var/www/certbot \
     -d $DOMAIN \
     --email $EMAIL \
     --agree-tos \
     --non-interactive" certbot
 
-# Step 5: Start nginx with real certificate
-echo "==> Starting nginx with real certificate..."
-docker compose -f $COMPOSE_FILE up -d nginx
+# Step 5: Reload nginx so it serves the real certificate
+echo "==> Reloading nginx with real certificate..."
+docker compose -f $COMPOSE_FILE up -d --force-recreate nginx
 sleep 5
 
 echo "==> Done! HTTPS is now active for $DOMAIN"
