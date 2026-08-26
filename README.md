@@ -1,147 +1,148 @@
-# Coffee Chain — platformă de management cu agenți AI
+# Coffee Chain — AI-Powered Management Platform
 
-> Sistem distribuit pentru un lanț de cafenele (10+ locații): aplicație mobilă pentru
-> clienți, dashboard pentru personal și proprietar, API backend, agenți AI pentru
-> fidelizare și operațiuni. Documentul de față descrie arhitectura, stack-ul
-> tehnologic, deciziile de proiectare și modul de funcționare al agenților AI.
-> Servește ca bază pentru lucrarea de licență.
+**English** · [Română](README.ro.md)
 
----
-
-## Cuprins
-
-1. [Rezumat](#1-rezumat)
-2. [Context și motivație](#2-context-și-motivație)
-3. [Arhitectura sistemului](#3-arhitectura-sistemului)
-4. [Stack tehnologic](#4-stack-tehnologic)
-5. [Modelul de date](#5-modelul-de-date)
-6. [Agenți AI](#6-agenți-ai)
-7. [Autentificare și securitate](#7-autentificare-și-securitate)
-8. [Plăți cu cardul (Stripe)](#8-plăți-cu-cardul-stripe)
-9. [Sistemul de loyalty și rewards](#9-sistemul-de-loyalty-și-rewards)
-10. [Notificări push](#10-notificări-push)
-11. [CI/CD și deploy](#11-cicd-și-deploy)
-12. [Testare](#12-testare)
-13. [Demo seed și prezentare](#13-demo-seed-și-prezentare)
-14. [Decizii de proiectare și compromisuri](#14-decizii-de-proiectare-și-compromisuri)
-15. [Limitări cunoscute și direcții de dezvoltare](#15-limitări-cunoscute-și-direcții-de-dezvoltare)
-16. [Anexe](#16-anexe)
+> Distributed system for a coffee shop chain (10+ locations): a customer mobile app,
+> a staff and owner dashboard, a backend API, and AI agents for customer retention
+> and operations. This document describes the architecture, technology stack, design
+> decisions, and how the AI agents work. It serves as the basis for the author's
+> bachelor's thesis.
 
 ---
 
-## 1. Rezumat
+## Table of Contents
 
-Platforma combină trei aplicații client (mobil + dashboard) cu un singur backend
-Python care expune un REST API și orchestrează **4 agenți AI** specializați.
-Agenții comunică între ei exclusiv prin tabele PostgreSQL — niciun agent nu apelează
-direct altul, ceea ce permite scalare independentă și debugging simplificat.
-
-**Cifre cheie:**
-
-- **Backend**: 175+ teste automatizate (pytest + SQLite), 13 routere REST, 11 modele
-  SQLAlchemy, 11 migrații Alembic.
-- **Mobile**: Expo SDK 54, ~25 ecrane, file-based routing prin expo-router v6.
-- **Dashboard**: Next.js 14 App Router, 12 pagini, control complet pentru
-  staff/owner.
-- **Infrastructură**: Docker Compose + Nginx + Let's Encrypt + self-hosted runner
-  GitHub Actions, deploy automat la fiecare push pe `main`.
-- **AI**: 4 agenți funcționali, cost lunar estimat ~$2.86 (vs. ~$15–25 dacă toate
-  ar fi LLM-based), economie ~85% prin combinație determinist + LLM.
-
----
-
-## 2. Context și motivație
-
-Lanțurile de cafenele de tip „grab and go" (ex: 5 to go, Ted's) operează cu marje
-mici per produs, deci optimizarea operațională (stoc, personal, prețuri) și
-retenția clienților contează enorm. Soluțiile comerciale (Square, Toast, Lightspeed)
-sunt scumpe, au feature-uri irelevante pentru un model local și nu permit
-personalizare AI.
-
-**Problema**:
-
-1. Clienții cu loialitate mare au nevoie de oferte personalizate la momente
-   contextual relevante.
-2. Inventarul și programul de muncă sunt calculate empiric, ducând la lipsuri sau
-   supra-staffing.
-3. Plata cu cardul prin POS clasic nu permite pickup ordering fluent.
-
-**Soluție**: o platformă single-tenant deschisă, în care managerul lanțului are
-control complet și AI-ul ajută la decizii operaționale și marketing.
+1. [Summary](#1-summary)
+2. [Context and Motivation](#2-context-and-motivation)
+3. [System Architecture](#3-system-architecture)
+4. [Technology Stack](#4-technology-stack)
+5. [Data Model](#5-data-model)
+6. [AI Agents](#6-ai-agents)
+7. [Authentication and Security](#7-authentication-and-security)
+8. [Card Payments (Stripe)](#8-card-payments-stripe)
+9. [Loyalty and Rewards System](#9-loyalty-and-rewards-system)
+10. [Push Notifications](#10-push-notifications)
+11. [CI/CD and Deployment](#11-cicd-and-deployment)
+12. [Testing](#12-testing)
+13. [Demo Seed and Presentation](#13-demo-seed-and-presentation)
+14. [Design Decisions and Trade-offs](#14-design-decisions-and-trade-offs)
+15. [Known Limitations and Future Work](#15-known-limitations-and-future-work)
+16. [Appendices](#16-appendices)
 
 ---
 
-## 3. Arhitectura sistemului
+## 1. Summary
 
-### 3.1 Diagrama de nivel înalt
+The platform combines three client applications (mobile + dashboard) with a single
+Python backend that exposes a REST API and orchestrates **4 specialized AI agents**.
+The agents communicate with each other exclusively through PostgreSQL tables — no
+agent calls another directly, which allows independent scaling and simplified
+debugging.
+
+**Key figures:**
+
+- **Backend**: 175+ automated tests (pytest + SQLite), 13 REST routers, 11 SQLAlchemy
+  models, 11 Alembic migrations.
+- **Mobile**: Expo SDK 54, ~25 screens, file-based routing via expo-router v6.
+- **Dashboard**: Next.js 14 App Router, 12 pages, full control for staff/owner.
+- **Infrastructure**: Docker Compose + Nginx + Let's Encrypt + self-hosted GitHub
+  Actions runner, automatic deployment on every push to `main`.
+- **AI**: 4 working agents, estimated monthly cost ~$2.86 (vs. ~$15–25 if they were
+  all LLM-based), a ~85% saving from combining deterministic logic with LLM calls.
+
+---
+
+## 2. Context and Motivation
+
+"Grab and go" coffee chains (e.g. 5 to go, Ted's) operate on thin per-product
+margins, so operational optimization (stock, staffing, pricing) and customer
+retention matter enormously. Commercial solutions (Square, Toast, Lightspeed) are
+expensive, carry features irrelevant to a local business model, and leave no room
+for AI customization.
+
+**The problem**:
+
+1. High-loyalty customers need personalized offers at contextually relevant moments.
+2. Inventory and work schedules are computed by rule of thumb, leading to stockouts
+   or overstaffing.
+3. Card payment through a classic POS does not allow a smooth pickup-ordering flow.
+
+**The solution**: an open single-tenant platform where the chain manager has full
+control and AI assists with operational and marketing decisions.
+
+---
+
+## 3. System Architecture
+
+### 3.1 High-Level Diagram
 
 ```
 ┌──────────────────────┐         ┌─────────────────────────┐
 │  Mobile App (Expo)   │         │  Dashboard (Next.js)    │
 │  Customer-facing     │         │  Staff + Owner          │
 │  - Browse, Cart      │         │  - Orders queue         │
-│  - Chatbot AI        │         │  - Menu / inventar      │
-│  - Payment inline    │         │  - Schedules, prețuri   │
+│  - AI Chatbot        │         │  - Menu / inventory     │
+│  - Inline payment    │         │  - Schedules, pricing   │
 └──────────┬───────────┘         └────────────┬────────────┘
            │ HTTPS                            │ HTTPS
            └─────────────┬────────────────────┘
                          │
                   ┌──────▼──────┐
-                  │   Nginx     │  reverse proxy, SSL terminație,
-                  │  (Docker)   │  rate limiting webhook Stripe
+                  │   Nginx     │  reverse proxy, SSL termination,
+                  │  (Docker)   │  Stripe webhook rate limiting
                   └──────┬──────┘
                          │
                   ┌──────▼─────────┐
-                  │  FastAPI       │  Auth JWT, REST /api/v1
+                  │  FastAPI       │  JWT auth, REST /api/v1
                   │  Backend       │  + APScheduler (cron)
                   └──┬──────┬──────┘
                      │      │
                      ▼      ▼
               ┌──────────┐ ┌────────┐
-              │PostgreSQL│ │ Redis  │   (Redis instalat dar
-              │   16     │ │   7    │    momentan neutilizat
-              └──────────┘ └────────┘    activ — vezi §15)
+              │PostgreSQL│ │ Redis  │   (Redis is installed but
+              │   16     │ │   7    │    not actively used yet
+              └──────────┘ └────────┘    — see §15)
 
-   Servicii externe:
+   External services:
    ┌─────────────┐  ┌──────────────┐  ┌─────────────┐
    │ Stripe      │  │ OpenAI       │  │ Expo Push   │
    │ PaymentInt. │  │ gpt-4o-mini  │  │ FCM/APNs    │
    └─────────────┘  └──────────────┘  └─────────────┘
 ```
 
-### 3.2 Principii de design
+### 3.2 Design Principles
 
-- **Stateless backend**: orice container backend e interschimbabil. Toate sesiunile
-  sunt JWT (HS256), nu există server-side session store.
-- **Async end-to-end**: SQLAlchemy 2.0 + asyncpg + FastAPI async — un singur
-  worker poate servi sute de cereri simultan pentru I/O-bound work.
-- **Agent communication prin DB, nu RPC**: agenții AI nu se apelează între ei,
-  doar scriu/citesc tabele dedicate. Asta înseamnă că un agent poate fi rulat,
-  oprit sau înlocuit fără să afecteze ceilalți. Trace-ul de execuție rămâne în
-  schema relațională, ușor de inspectat.
-- **Determinist înainte de LLM**: oriunde un algoritm clasic poate produce rezultatul,
-  el rulează primul. LLM-ul intervine doar pentru limbaj natural sau cazuri edge.
+- **Stateless backend**: any backend container is interchangeable. All sessions are
+  JWT (HS256); there is no server-side session store.
+- **Async end-to-end**: SQLAlchemy 2.0 + asyncpg + FastAPI async — a single worker
+  can serve hundreds of concurrent requests for I/O-bound work.
+- **Agent communication through the DB, not RPC**: the AI agents never call each
+  other, they only write to and read from dedicated tables. This means an agent can
+  be run, stopped, or replaced without affecting the others. The execution trace
+  stays in the relational schema, easy to inspect.
+- **Deterministic before LLM**: wherever a classic algorithm can produce the result,
+  it runs first. The LLM steps in only for natural language or edge cases.
 
-### 3.3 Structura monorepo
+### 3.3 Monorepo Structure
 
 ```
 coffee-app/
 ├── backend/                      FastAPI + Python 3.12
 │   ├── app/
-│   │   ├── agents/               4 agenți AI
-│   │   ├── api/v1/               13 routere REST
+│   │   ├── agents/               4 AI agents
+│   │   ├── api/v1/               13 REST routers
 │   │   ├── core/                 config + security
-│   │   ├── db/                   session async, base SQLAlchemy
-│   │   ├── models/               11 modele SQLAlchemy
+│   │   ├── db/                   async session, SQLAlchemy base
+│   │   ├── models/               11 SQLAlchemy models
 │   │   ├── schemas/              Pydantic v2
 │   │   ├── services/             business logic
 │   │   └── scripts/              seed, seed_demo
-│   ├── alembic/                  11 migrații
+│   ├── alembic/                  11 migrations
 │   └── tests/                    pytest + aiosqlite
 ├── mobile/                       Expo SDK 54
-│   ├── app/                      ecrane (file-based routing)
-│   ├── components/               UI reusable
-│   └── lib/                      context-uri, hooks, API client
+│   ├── app/                      screens (file-based routing)
+│   ├── components/               reusable UI
+│   └── lib/                      contexts, hooks, API client
 ├── dashboard/                    Next.js 14 App Router
 │   ├── app/
 │   ├── components/
@@ -150,100 +151,100 @@ coffee-app/
 │   ├── nginx/                    nginx.prod.conf
 │   └── certbot/                  init-letsencrypt.sh
 ├── docker-compose.yml            local dev
-├── docker-compose.prod.yml       producție
+├── docker-compose.prod.yml       production
 └── .github/workflows/            test.yml + deploy.yml
 ```
 
 ---
 
-## 4. Stack tehnologic
+## 4. Technology Stack
 
 ### 4.1 Backend (Python 3.12)
 
-| Componentă | Tehnologie | Justificare |
+| Component | Technology | Rationale |
 |---|---|---|
-| Web framework | **FastAPI** 0.115+ | OpenAPI automat, dependency injection, async native |
-| ORM | **SQLAlchemy 2.0** (Mapped[] / async) | Tipizare statică, async-first |
-| Driver DB | **asyncpg** | Cel mai rapid driver PostgreSQL pentru Python |
-| Migrații | **Alembic** | Standardul de facto; suport raw SQL pentru cazuri exotice |
-| Validare | **Pydantic v2** + pydantic-settings | Validare runtime + parse env var |
-| Autentificare | **python-jose** (JWT HS256) + **passlib[bcrypt]** | bcrypt cost 12; bcrypt==4.0.1 pinned (incompatibilitate cu passlib pe versiunile noi) |
-| Scheduler | **APScheduler** (AsyncIOScheduler) | Cron in-process pentru run_daily_churn_scan (07:00) și run_daily_forecast (22:00) |
-| AI orchestration | **LangChain 0.3** + **langchain-openai** | Tool-calling agent pentru chatbot, fără over-engineering |
+| Web framework | **FastAPI** 0.115+ | Automatic OpenAPI, dependency injection, native async |
+| ORM | **SQLAlchemy 2.0** (Mapped[] / async) | Static typing, async-first |
+| DB driver | **asyncpg** | Fastest PostgreSQL driver for Python |
+| Migrations | **Alembic** | De facto standard; raw SQL support for exotic cases |
+| Validation | **Pydantic v2** + pydantic-settings | Runtime validation + env var parsing |
+| Authentication | **python-jose** (JWT HS256) + **passlib[bcrypt]** | bcrypt cost 12; bcrypt==4.0.1 pinned (incompatible with passlib on newer versions) |
+| Scheduler | **APScheduler** (AsyncIOScheduler) | In-process cron for run_daily_churn_scan (07:00) and run_daily_forecast (22:00) |
+| AI orchestration | **LangChain 0.3** + **langchain-openai** | Tool-calling agent for the chatbot, without over-engineering |
 | LLM | **OpenAI gpt-4o-mini** | Cost-effective ($0.15/1M input tokens) |
-| Plăți | **Stripe SDK 9.x** | PaymentIntent + webhook |
-| HTTP intern | **httpx** | Async, folosit în teste și pentru Expo Push |
-| Logging | logging standard + structlog (planificat) | — |
+| Payments | **Stripe SDK 9.x** | PaymentIntent + webhook |
+| Internal HTTP | **httpx** | Async, used in tests and for Expo Push |
+| Logging | standard logging + structlog (planned) | — |
 
-**Pattern arhitectural**: clasic în straturi.
+**Architectural pattern**: classic layering.
 
 ```
 Router (FastAPI) → Service (business logic) → Model (SQLAlchemy)
                          ↓
-                    Schema (Pydantic) pentru I/O
+                    Schema (Pydantic) for I/O
 ```
 
-Router-ele nu accesează direct modelele — toată logica trece prin servicii. Asta
-face testarea curată: serviciile pot fi exercitate izolat.
+Routers never touch models directly — all logic goes through services. This keeps
+testing clean: services can be exercised in isolation.
 
 ### 4.2 Mobile (TypeScript / React Native)
 
-| Componentă | Tehnologie | Versiune |
+| Component | Technology | Version |
 |---|---|---|
 | Framework | **Expo** managed workflow | SDK 54 |
-| Limbaj | **TypeScript** | 5.7 |
+| Language | **TypeScript** | 5.7 |
 | UI | **React Native** | 0.81 |
 | React | — | 19.1 |
 | Routing | **expo-router** v6 (file-based) | — |
-| HTTP | **axios** + interceptor pentru Bearer token | — |
-| Storage securizat | **expo-secure-store** (Keychain iOS / Keystore Android) | — |
-| Plăți | **@stripe/stripe-react-native** PaymentSheet | — |
-| Notificări push | **expo-notifications** + Expo Push Service | — |
-| Locație GPS | **expo-location** | — |
-| Hărți | **react-native-maps** | — |
+| HTTP | **axios** + Bearer token interceptor | — |
+| Secure storage | **expo-secure-store** (iOS Keychain / Android Keystore) | — |
+| Payments | **@stripe/stripe-react-native** PaymentSheet | — |
+| Push notifications | **expo-notifications** + Expo Push Service | — |
+| GPS location | **expo-location** | — |
+| Maps | **react-native-maps** | — |
 | Haptics | **expo-haptics** | — |
 
-**Pattern**: un Provider per concern (auth, cart, toast, theme, location). Toate
-expun hook-uri custom (`useAuth`, `useCart`, etc.). Funcțiile expuse sunt
-memoizate cu `useCallback` și obiectul de context cu `useMemo` pentru a evita
-re-render loops (issue real întâlnit și corectat — vezi §14).
+**Pattern**: one Provider per concern (auth, cart, toast, theme, location). Each
+exposes a custom hook (`useAuth`, `useCart`, etc.). The exposed functions are
+memoized with `useCallback` and the context object with `useMemo` to avoid
+re-render loops (a real issue that was hit and fixed — see §14).
 
 ### 4.3 Dashboard (TypeScript / Next.js)
 
-| Componentă | Tehnologie | Versiune |
+| Component | Technology | Version |
 |---|---|---|
 | Framework | **Next.js** App Router | 14.2 |
-| Limbaj | **TypeScript** | 5.7 |
+| Language | **TypeScript** | 5.7 |
 | Styling | **Tailwind CSS** v4 (`@theme` block, no config file) | — |
 | Font | Inter (next/font/google) | — |
-| HTTP | **axios** + interceptor Bearer | — |
+| HTTP | **axios** + Bearer interceptor | — |
 
-Designul folosește o paletă custom „coffee" definită în `globals.css` cu tokens
-`coffee-50` → `coffee-900`. UI 100% în limba română.
+The design uses a custom "coffee" palette defined in `globals.css` with `coffee-50`
+→ `coffee-900` tokens. The UI is entirely in Romanian.
 
-### 4.4 Infrastructură
+### 4.4 Infrastructure
 
-| Componentă | Tehnologie |
+| Component | Technology |
 |---|---|
-| Container orchestration | **Docker Compose** (1 file dev, 1 file prod) |
+| Container orchestration | **Docker Compose** (one file for dev, one for prod) |
 | Reverse proxy | **Nginx** alpine, SSL termination |
-| Certificate SSL | **Let's Encrypt** prin **certbot** cu auto-renewal (12h check) |
+| SSL certificates | **Let's Encrypt** via **certbot** with auto-renewal (12h check) |
 | Volumes | `pgdata`, `certbot-webroot`, `certbot-certs` (named volumes) |
-| Sistem operare | Ubuntu (server-ul de producție) |
-| CI/CD | **GitHub Actions** — workflow `test.yml` pe runner github-hosted, `deploy.yml` pe self-hosted runner pe server |
+| Operating system | Ubuntu (production server) |
+| CI/CD | **GitHub Actions** — `test.yml` on a GitHub-hosted runner, `deploy.yml` on a self-hosted runner on the server |
 | Domain | radu194.go.ro |
 
-**Particularitate Nginx**: folosește `resolver 127.0.0.11` (Docker embedded DNS)
-cu variable-based `proxy_pass` astfel încât nginx pornește chiar dacă upstream-ul
-nu e încă healthy. Asta evită un crash loop la deploy.
+**Nginx quirk**: it uses `resolver 127.0.0.11` (Docker embedded DNS) with
+variable-based `proxy_pass` so that nginx starts even when the upstream is not yet
+healthy. This avoids a crash loop on deploy.
 
 ---
 
-## 5. Modelul de date
+## 5. Data Model
 
-11 tabele PostgreSQL, 4 enum types, ~25 FK-uri, ~15 indici.
+11 PostgreSQL tables, 4 enum types, ~25 foreign keys, ~15 indexes.
 
-### 5.1 Diagrama relațională (simplificată)
+### 5.1 Relational Diagram (simplified)
 
 ```
 ┌──────────┐         ┌──────────────┐
@@ -269,7 +270,7 @@ nu e încă healthy. Asta evită un crash loop la deploy.
      ├─*─── customer_profiles (1:1, computed by AI)
      ├─*─── sent_offers (1:N, AI generated)
      ├─*─── reward_redemptions (1:N)
-     └─*─── staff_availability + generated_shifts (1:N, doar staff)
+     └─*─── staff_availability + generated_shifts (1:N, staff only)
 
 ┌──────────────────┐    ┌──────────────────┐
 │ demand_forecasts │    │ promotion_rules  │
@@ -278,46 +279,46 @@ nu e încă healthy. Asta evită un crash loop la deploy.
 └──────────────────┘    └──────────────────┘
 ```
 
-### 5.2 Tabele de business
+### 5.2 Business Tables
 
-| Tabel | Rol | Cheie primară |
+| Table | Role | Primary key |
 |---|---|---|
-| `users` | Conturi (customer / staff / owner) | UUID |
-| `locations` | Cafenelele, cu GPS + opening_hours JSON | UUID |
+| `users` | Accounts (customer / staff / owner) | UUID |
+| `locations` | The coffee shops, with GPS + opening_hours JSON | UUID |
 | `products` | Catalog (coffee / tea / pastry / smoothie) | UUID |
-| `orders` | Comenzi cu status enum + payment_status | UUID |
-| `order_items` | Liniile dintr-o comandă | UUID |
+| `orders` | Orders with a status enum + payment_status | UUID |
+| `order_items` | Line items within an order | UUID |
 
-### 5.3 Tabele de loyalty / AI
+### 5.3 Loyalty / AI Tables
 
-| Tabel | Rol | Scris de |
+| Table | Role | Written by |
 |---|---|---|
-| `customer_profiles` | Profil comportamental: produse preferate, ore preferate, churn risk, segment label | CustomerIntelligenceAgent |
-| `sent_offers` | Istoric oferte AI personalizate (welcome_back, loyalty_reward, happy_hour, upsell) | CustomerIntelligenceAgent |
-| `demand_forecasts` | Predicții cantitate per locație × produs × dată × oră | DemandForecastAgent |
-| `promotion_rules` | Reguli Happy Hour / promoții, cu `auto_suggested=true` pentru sugestiile AI | Owner / DemandForecastAgent |
-| `rewards` | Catalog rewards (single product / bundle) cu cost în puncte | seed |
-| `reward_redemptions` | Răscumpărări cu cod unic (12 chars) și status (pending/applied/expired/cancelled) | RewardService |
-| `staff_availability` | Disponibilitatea staff-ului pe săptămână | Self-reported staff |
-| `generated_shifts` | Programul generat săptămânal | ScheduleAgent |
+| `customer_profiles` | Behavioral profile: favorite products, preferred hours, churn risk, segment label | CustomerIntelligenceAgent |
+| `sent_offers` | History of personalized AI offers (welcome_back, loyalty_reward, happy_hour, upsell) | CustomerIntelligenceAgent |
+| `demand_forecasts` | Quantity predictions per location × product × date × hour | DemandForecastAgent |
+| `promotion_rules` | Happy Hour / promotion rules, with `auto_suggested=true` for AI suggestions | Owner / DemandForecastAgent |
+| `rewards` | Rewards catalog (single product / bundle) with a cost in points | seed |
+| `reward_redemptions` | Redemptions with a unique code (12 chars) and status (pending/applied/expired/cancelled) | RewardService |
+| `staff_availability` | Weekly staff availability | Self-reported by staff |
+| `generated_shifts` | The weekly generated schedule | ScheduleAgent |
 
-### 5.4 Convenții
+### 5.4 Conventions
 
-- **UUID peste tot** ca cheie primară — evită leak de ordine de inserție, facilitează
-  generare client-side dacă e nevoie.
-- **`created_at` / `updated_at` cu timezone-aware DateTime** (PostgreSQL `TIMESTAMPTZ`).
-- **Enums via SQLAlchemy `Enum`** + raw SQL `DO $$ ... END $$` în migrații pentru
-  idempotență (vezi §14 — bug real cu `postgresql.ENUM` și `create_type=False`).
-- **Soft delete pe products** (`is_available=false`); hard delete pe restul.
+- **UUIDs everywhere** as primary keys — avoids leaking insertion order and makes
+  client-side generation possible if ever needed.
+- **`created_at` / `updated_at` as timezone-aware DateTime** (PostgreSQL `TIMESTAMPTZ`).
+- **Enums via SQLAlchemy `Enum`** + raw SQL `DO $$ ... END $$` in migrations for
+  idempotency (see §14 — a real bug involving `postgresql.ENUM` and `create_type=False`).
+- **Soft delete on products** (`is_available=false`); hard delete everywhere else.
 
 ---
 
-## 6. Agenți AI
+## 6. AI Agents
 
-Patru agenți funcționali. Comunicarea inter-agent se face exclusiv prin tabele
-PostgreSQL — nu există RPC între agenți.
+Four working agents. Inter-agent communication happens exclusively through
+PostgreSQL tables — there is no RPC between agents.
 
-### 6.1 Diagrama fluxului
+### 6.1 Flow Diagram
 
 ```
 ORDER COMPLETED ─sync─► CustomerIntelligenceAgent.compute_profile()
@@ -330,7 +331,7 @@ ORDER COMPLETED ─sync─► CustomerIntelligenceAgent.compute_profile()
                     scan_churn_and_generate_offers()
                               │
                               ▼
-                       sent_offers ──► Expo Push Service ──► telefonul clientului
+                       sent_offers ──► Expo Push Service ──► customer's phone
 
 CRON 22:00
        ▼
@@ -342,67 +343,69 @@ demand_forecasts
    ┌───┴─────────────┬──────────────────┐
    ▼                 ▼                  ▼
 ScheduleAgent   Dashboard /inventar  Dashboard /preturi
-(generated_     (heatmap demand)    (happy hour sugg.)
+(generated_     (demand heatmap)    (happy hour sugg.)
  shifts)
 ```
 
 ### 6.2 Agent 1 — ChatbotAgent (Barista AI)
 
-**Fișier**: `backend/app/agents/chatbot_agent.py`
+**File**: `backend/app/agents/chatbot_agent.py`
 **Endpoint**: `POST /api/v1/chat/`
-**Model**: gpt-4o-mini, ~2 400 tokens/turn
-**Trigger**: fiecare mesaj utilizator
+**Model**: gpt-4o-mini, ~2,400 tokens/turn
+**Trigger**: every user message
 
-**Arhitectură**:
+**Architecture**:
 
-LangChain tool-calling agent cu maxim 5 iterații per mesaj. Memorie conversațională
-in-memory (dict global, TTL 1h) — survive procesul, se pierde la restart container.
+A LangChain tool-calling agent with a maximum of 5 iterations per message.
+Conversational memory is in-memory (a global dict, 1h TTL) — it survives across
+requests in the same process but is lost when the container restarts.
 
-**Tool-uri disponibile LLM-ului** (definite ca closures cu `db` și `user_id`
-capturate):
+**Tools available to the LLM** (defined as closures with `db` and `user_id`
+captured):
 
-| Tool | Descriere |
+| Tool | Description |
 |---|---|
-| `get_menu(category?)` | Listează produse disponibile, opțional filtrate |
-| `get_order_history()` | Ultimele 10 comenzi (pentru recomandări) |
-| `get_locations()` | Locații active pentru pickup |
+| `get_menu(category?)` | Lists available products, optionally filtered |
+| `get_order_history()` | Last 10 orders (for recommendations) |
+| `get_locations()` | Active pickup locations |
 | `suggest_nearest_location(lat, lng)` | Haversine distance |
-| `place_order(location_id, items_json)` | Creează comandă; populează un `payment_state` dict shared cu chat() când Stripe e necesar |
-| `get_customer_profile()` | Summary din customer_profiles (segment, produse preferate) |
+| `place_order(location_id, items_json)` | Creates an order; populates a `payment_state` dict shared with chat() when a Stripe charge is needed |
+| `get_customer_profile()` | Summary from customer_profiles (segment, favorite products) |
 
-**Plata în chat (inline)**: când `OrderService.create_order` întoarce un
-`client_secret` (Stripe charge necesar), agentul îl propagă către mobil prin
-`ChatResponse.payment_required = { order_id, client_secret, amount }`. Mobile-ul
-lansează automat `Stripe PaymentSheet` în conversație, fără să iasă din ecran.
+**Inline in-chat payment**: when `OrderService.create_order` returns a
+`client_secret` (a Stripe charge is required), the agent propagates it to the
+mobile app through `ChatResponse.payment_required = { order_id, client_secret,
+amount }`. The mobile app automatically launches the `Stripe PaymentSheet` inside
+the conversation, so the user never leaves the screen.
 
-**Fallback**: dacă `OPENAI_API_KEY` lipsește, agentul returnează un mesaj static
-RO „contactați personalul" în loc să crape.
+**Fallback**: if `OPENAI_API_KEY` is missing, the agent returns a static Romanian
+message ("please contact a member of staff") instead of crashing.
 
 ### 6.3 Agent 2 — CustomerIntelligenceAgent
 
-**Fișier**: `backend/app/agents/customer_intelligence.py`
-**Triggere**:
-1. Sincron, după fiecare comandă COMPLETED (prin `agent_orchestrator.on_order_completed`)
-2. Cron 07:00 zilnic (scan churn)
-3. La fiecare request `GET /rewards/featured` (cache 6h)
+**File**: `backend/app/agents/customer_intelligence.py`
+**Triggers**:
+1. Synchronously, after every COMPLETED order (via `agent_orchestrator.on_order_completed`)
+2. Daily cron at 07:00 (churn scan)
+3. On every `GET /rewards/featured` request (6h cache)
 
-**Trei pipeline-uri**:
+**Three pipelines**:
 
-#### Pipeline 1 — Calcul profil (0 tokens, deterministic)
+#### Pipeline 1 — Profile computation (0 tokens, deterministic)
 
-Agregă istoricul de comenzi în Python (SQLite-compatible pentru teste):
+Aggregates order history in Python (SQLite-compatible for tests):
 
 - `total_orders`, `total_spent`, `avg_order_value`
-- `favorite_product_ids[]` (top 5 după cantitate totală)
-- `favorite_category` (cel mai comandat tip)
-- `preferred_hour_start/end` (top 2 ore din histogram)
-- `preferred_days[]` (zilele cu >20% din volumul maxim)
-- `visit_frequency_days` (interval mediu între comenzi)
+- `favorite_product_ids[]` (top 5 by total quantity)
+- `favorite_category` (most ordered type)
+- `preferred_hour_start/end` (top 2 hours from the histogram)
+- `preferred_days[]` (days with >20% of the peak volume)
+- `visit_frequency_days` (average interval between orders)
 - `last_order_date`
 
-Upsert în `customer_profiles` (cheie unică pe `user_id`).
+Upserted into `customer_profiles` (unique key on `user_id`).
 
-#### Pipeline 2 — Scor churn (0 tokens, regulă deterministă)
+#### Pipeline 2 — Churn score (0 tokens, deterministic rule)
 
 ```python
 if last_order_date is None or days_since < 7:
@@ -415,103 +418,106 @@ else:
         churn_risk = min(1.0, (days_since - threshold) / threshold)
 ```
 
-Liniaritate de la `threshold` la `2 × threshold` → 0.0 la 1.0.
+Linear from `threshold` to `2 × threshold` → 0.0 to 1.0.
 
-#### Pipeline 3 — Generare oferte (~580 tokens/ofertă cu LLM, fallback determinist)
+#### Pipeline 3 — Offer generation (~580 tokens/offer with the LLM, deterministic fallback)
 
-Cron 07:00: scanează `customer_profiles WHERE churn_risk_score > 0.3`. Pentru
-fiecare client la risc:
-1. Verifică `sent_offers` — dacă a primit ofertă în ultimele 7 zile, skip
-2. Apelează `gpt-4o-mini` cu profilul + cere un mesaj RO personalizat cu discount
-3. Salvează în `sent_offers` și trimite push notification prin Expo Push API
-4. **Fallback**: dacă nu există API key, generează un template RO din cod
+Cron at 07:00: scans `customer_profiles WHERE churn_risk_score > 0.3`. For each
+at-risk customer:
+1. Checks `sent_offers` — if they received an offer in the last 7 days, skip
+2. Calls `gpt-4o-mini` with the profile and asks for a personalized Romanian
+   message with a discount
+3. Saves it into `sent_offers` and sends a push notification via the Expo Push API
+4. **Fallback**: if there is no API key, generates a Romanian template from code
 
-**Segment label generat** (exemple reale):
-- `Latte devotee, dimineți, luni–vineri`
-- `Cold Brew lover, după-amiaza, weekend`
-- `Cappuccino devotee, oricând, oricând`
+**Generated segment labels** (real examples):
+- `Latte devotee, mornings, Monday–Friday`
+- `Cold Brew lover, afternoons, weekends`
+- `Cappuccino devotee, anytime, any day`
 
-#### Featured rewards (personalizare magazin de puncte)
+#### Featured rewards (points shop personalization)
 
-Pe ecranul Rewards din mobile, agentul rerankuiește catalogul: 2 produse evidențiate
-care match cu profilul clientului. Cache 6h per user_id, TTL refresh la fiecare
-comandă completată.
+On the mobile Rewards screen, the agent re-ranks the catalog: 2 highlighted
+products that match the customer profile. Cached for 6h per user_id, with the TTL
+refreshed after every completed order.
 
 ### 6.4 Agent 3 — DemandForecastAgent
 
-**Fișier**: `backend/app/agents/demand_forecast_agent.py`
-**Trigger**: cron 22:00 zilnic; manual via `POST /api/v1/forecasts/refresh`
-**Model**: **NICIUN LLM** — 100% deterministic, 0 tokens, 0 cost
+**File**: `backend/app/agents/demand_forecast_agent.py`
+**Trigger**: daily cron at 22:00; manually via `POST /api/v1/forecasts/refresh`
+**Model**: **NO LLM** — 100% deterministic, 0 tokens, 0 cost
 
-**Algoritm**:
+**Algorithm**:
 
-1. Pentru fiecare locație activă, încarcă comenzile COMPLETED din ultimele 30 zile
-2. Grupează pe `(day_of_week, hour_of_day, product_id)`
-3. Calculează `predicted_quantity = mean(observed_quantities_in_slot)`
-4. `confidence = min(1.0, n_observations / 10)` — confidence saturează după 10
-   observații
-5. Upsert (location, product, target_date, hour) pentru următoarele 7 zile
+1. For each active location, load COMPLETED orders from the last 30 days
+2. Group by `(day_of_week, hour_of_day, product_id)`
+3. Compute `predicted_quantity = mean(observed_quantities_in_slot)`
+4. `confidence = min(1.0, n_observations / 10)` — confidence saturates after 10
+   observations
+5. Upsert (location, product, target_date, hour) for the next 7 days
 
-**Outputs derivate** (toate consumate de dashboard owner):
+**Derived outputs** (all consumed by the owner dashboard):
 
-| Endpoint | Calcul | Folosit în |
+| Endpoint | Computation | Used in |
 |---|---|---|
-| `GET /forecasts/demand` | Heatmap raw `{hour: predicted_quantity}` | Pagina `/inventar` |
-| `GET /forecasts/happy-hour` | Ore < 60% din media zilei → sugestie -15% | Pagina `/preturi` |
-| `compute_peak_hours()` (internal) | Ore >= percentila 70 | ScheduleAgent (peak awareness) |
+| `GET /forecasts/demand` | Raw heatmap `{hour: predicted_quantity}` | `/inventar` page |
+| `GET /forecasts/happy-hour` | Hours < 60% of the daily mean → suggest -15% | `/preturi` page |
+| `compute_peak_hours()` (internal) | Hours >= 70th percentile | ScheduleAgent (peak awareness) |
 
-Algoritm voit simplu — pe 30 de zile de date sezonalitatea săptămânală e prinsă
-natural prin grupare pe `day_of_week`. Nu am folosit ARIMA/Prophet pentru că:
-1. Datele sunt prea puține pentru modele sofisticate
-2. Determinismul facilitează debugging și reproductibilitate
-3. Zero dependencies + zero costuri runtime
+The algorithm is deliberately simple — over 30 days of data, weekly seasonality is
+captured naturally by grouping on `day_of_week`. ARIMA/Prophet were not used
+because:
+1. There is too little data for sophisticated models
+2. Determinism makes debugging and reproducibility easier
+3. Zero dependencies and zero runtime cost
 
 ### 6.5 Agent 4 — ScheduleAgent
 
-**Fișier**: `backend/app/agents/schedule_agent.py` + `services/schedule_service.py`
-**Trigger**: `POST /api/v1/schedules/generate` (owner-initiat sau cron Joi 20:00)
-**Model**: gpt-4o-mini doar ca fallback (~3 500 tokens); default 100% determinist
+**File**: `backend/app/agents/schedule_agent.py` + `services/schedule_service.py`
+**Trigger**: `POST /api/v1/schedules/generate` (owner-initiated or a Thursday 20:00 cron)
+**Model**: gpt-4o-mini only as a fallback (~3,500 tokens); 100% deterministic by default
 
-**Algoritm determinist (rulează primul)**:
+**Deterministic algorithm (runs first)**:
 
-1. Încarcă `staff_availability` pentru săptămâna țintă
-2. Pentru fiecare staff, intersectează disponibilitatea cu `opening_hours` ale
-   locației lor primare
-3. Aplică constraints **HARD**:
-   - Max 8h/turn
-   - Max 40h/săptămână per persoană
-   - Min 8h odihnă între ture pe zile diferite
-   - Fără turnuri suprapuse pe aceeași zi
-4. Pentru fiecare oră a săptămânii, asignează staff folosind sort `least-hours-first`
-   (fairness — cine are mai puține ore atribuite primește următorul slot)
-5. Pe orele de peak (din DemandForecast >= percentile 70), încearcă să asigneze
-   2 staff în loc de 1
-6. Cross-location staff (de la altă locație) folosiți doar dacă nu există acoperire
+1. Load `staff_availability` for the target week
+2. For each staff member, intersect their availability with the `opening_hours` of
+   their primary location
+3. Apply **HARD** constraints:
+   - Max 8h per shift
+   - Max 40h per week per person
+   - Min 8h rest between shifts on different days
+   - No overlapping shifts on the same day
+4. For each hour of the week, assign staff using a `least-hours-first` sort
+   (fairness — whoever has fewer assigned hours gets the next slot)
+5. On peak hours (from DemandForecast >= 70th percentile), try to assign 2 staff
+   instead of 1
+6. Cross-location staff (from another location) are used only when there is no
+   other coverage
 
-**Output**: `generated_shifts` (user × locație × săptămână × zi × interval).
+**Output**: `generated_shifts` (user × location × week × day × interval).
 
-**LLM fallback**: rulează doar dacă determinist returnează 0 ture (edge case
-extrem). LLM primește un prompt structurat cu constraints; răspunsul JSON e
-validat server-side înainte de persistare.
+**LLM fallback**: runs only if the deterministic pass returns 0 shifts (an extreme
+edge case). The LLM receives a structured prompt with the constraints; the JSON
+response is validated server-side before being persisted.
 
-### 6.6 Tabel cost lunar estimat
+### 6.6 Estimated Monthly Cost
 
-| Agent | Approach | Cost lunar |
+| Agent | Approach | Monthly cost |
 |---|---|---|
 | ChatbotAgent | LLM gpt-4o-mini | ~$2.70 |
 | CustomerIntelligence (profile + churn) | Deterministic | $0.00 |
 | CustomerIntelligence (offer text) | LLM gpt-4o-mini | ~$0.15 |
 | DemandForecastAgent | Deterministic | $0.00 |
 | ScheduleAgent | Deterministic primary | ~$0.01 |
-| **Total** | | **~$2.86/lună** |
+| **Total** | | **~$2.86/month** |
 
-Versiunea „all-LLM" ar fi costat ~$15–25/lună. **Reducere: ~85%.**
+An "all-LLM" version would have cost ~$15–25/month. **Reduction: ~85%.**
 
 ---
 
-## 7. Autentificare și securitate
+## 7. Authentication and Security
 
-### 7.1 Flux JWT
+### 7.1 JWT Flow
 
 ```
 Mobile/Dashboard ──POST /users/login (email+password)──► FastAPI
@@ -522,160 +528,160 @@ Mobile/Dashboard ──POST /users/login (email+password)──► FastAPI
                                                             ▼
                               ◄────── JWT HS256 (sub=user_id, no expiry) ──┘
                               │
-Stored în Keychain (mobile) / localStorage (dashboard)
+Stored in the Keychain (mobile) / localStorage (dashboard)
                               │
                               ▼
-            Toate cererile ulterioare: Authorization: Bearer <token>
+            All subsequent requests: Authorization: Bearer <token>
 ```
 
-JWT-ul conține doar `sub` (user_id). Rolul (`customer`/`staff`/`owner`) se
-re-citește din DB la fiecare request via dependency `CurrentUser`. Permite revocare
-imediată dacă schimbi rolul în DB.
+The JWT contains only `sub` (user_id). The role (`customer`/`staff`/`owner`) is
+re-read from the DB on every request via the `CurrentUser` dependency. This allows
+immediate revocation by changing the role in the DB.
 
-### 7.2 Hashing parole
+### 7.2 Password Hashing
 
-- `passlib[bcrypt]` cu **bcrypt==4.0.1** pinned. Versiuni mai noi de bcrypt sunt
-  incompatibile cu passlib (warning + crash în unele scenarii).
+- `passlib[bcrypt]` with **bcrypt==4.0.1** pinned. Newer bcrypt versions are
+  incompatible with passlib (warning + crash in some scenarios).
 - Cost 12 (default).
-- Parola e nicăieri stocată în plain text, nici în logs.
+- The password is never stored in plain text, not even in logs.
 
-### 7.3 Verificare permisiuni
+### 7.3 Permission Checks
 
-Pattern: `if current_user.role != "owner": raise HTTPException(403)`. Verificarea
-e per-endpoint, explicită. Nu există un middleware global de autorizare —
-preferință pentru explicit peste implicit.
+Pattern: `if current_user.role != "owner": raise HTTPException(403)`. The check is
+per-endpoint and explicit. There is no global authorization middleware — a
+deliberate preference for explicit over implicit.
 
-### 7.4 Sandbox webhook Stripe
+### 7.4 Stripe Webhook Hardening
 
-Webhook-ul `/payments/webhook` verifică **signature header-ul** Stripe cu
-`STRIPE_WEBHOOK_SECRET`. Cererile fără signature validă sunt respinse 400 înainte
-ca payload-ul să fie procesat. Asta blochează un atacator care ar trimite payload
-fake pentru a marca orders ca PAID.
+The `/payments/webhook` endpoint verifies Stripe's **signature header** with
+`STRIPE_WEBHOOK_SECRET`. Requests without a valid signature are rejected with a 400
+before the payload is processed. This blocks an attacker who would send a fake
+payload to mark orders as PAID.
 
-### 7.5 Variabile de mediu
+### 7.5 Environment Variables
 
-Toate secretele (Stripe keys, OpenAI key, JWT secret, DB password) sunt **doar în
-env vars**. Niciodată hardcodate. În producție vin din GitHub Secrets prin
-workflow-ul de deploy. Local din `.env`.
+All secrets (Stripe keys, OpenAI key, JWT secret, DB password) live **only in env
+vars**. Never hardcoded. In production they come from GitHub Secrets through the
+deploy workflow; locally from `.env`.
 
 ---
 
-## 8. Plăți cu cardul (Stripe)
+## 8. Card Payments (Stripe)
 
-### 8.1 Flux PaymentIntent
+### 8.1 PaymentIntent Flow
 
 ```
-1. Mobile: POST /orders/  cu items + location
+1. Mobile: POST /orders/  with items + location
                           │
                           ▼
 2. Backend: OrderService.create_order()
-   - Calculează gross din prețuri produse
-   - Aplică reward redemption (dacă există)
-   - Aplică credit_balance (debitat imediat)
+   - Computes the gross from product prices
+   - Applies the reward redemption (if any)
+   - Applies credit_balance (debited immediately)
    - amount_due = gross - reward - credit
-   - Dacă amount_due > 0:
+   - If amount_due > 0:
        order.status = AWAITING_PAYMENT
-       Creează Stripe PaymentIntent (amount=amount_due, currency=ron)
-       Salvează payment_intent_id pe order
-       Returnează client_secret
-   - Altfel:
+       Creates a Stripe PaymentIntent (amount=amount_due, currency=ron)
+       Saves payment_intent_id on the order
+       Returns client_secret
+   - Otherwise:
        order.status = PENDING
        order.payment_status = PAID
                           │
                           ▼
-3. Mobile: primește client_secret
+3. Mobile: receives client_secret
    - Stripe PaymentSheet.initPaymentSheet({ paymentIntentClientSecret })
-   - PaymentSheet.presentPaymentSheet() → user introduce card
+   - PaymentSheet.presentPaymentSheet() → the user enters card details
                           │
                           ▼
-4. Stripe: confirmă plata
-   - Trimite webhook payment_intent.succeeded către backend
+4. Stripe: confirms the payment
+   - Sends a payment_intent.succeeded webhook to the backend
                           │
                           ▼
 5. Backend: handle_succeeded_webhook
-   - Verifică signature
-   - Găsește order după payment_intent_id
-   - order.status = PENDING (din AWAITING_PAYMENT)
+   - Verifies the signature
+   - Finds the order by payment_intent_id
+   - order.status = PENDING (from AWAITING_PAYMENT)
    - order.payment_status = PAID
    - order.amount_paid = amount_due
-   - Trimite push notification clientului
+   - Sends a push notification to the customer
                           │
                           ▼
-6. Dashboard staff vede comanda în /orders ca PENDING (nouă)
+6. Staff dashboard shows the order in /orders as PENDING (new)
 ```
 
-### 8.2 Mod de operare
+### 8.2 Operating Mode
 
-- **Test mode** acum (Stripe keys `sk_test_...`). Trecerea la live mode e
-  documentată în `TODO_PAYMENTS.md` (TOS/Privacy, idempotency keys, partial refunds).
-- **Refund**: endpoint `POST /payments/refund/{id}` (owner) — Stripe refund +
-  restaurare credit_balance dacă a fost folosit.
-- **Plată în chat**: începând cu commit `b1a90c2`, chatbot-ul AI poate plasa o
-  comandă și lansa PaymentSheet inline în conversație (vezi §6.2).
+- **Test mode** for now (Stripe keys `sk_test_...`). The path to live mode is
+  documented in `TODO_PAYMENTS.md` (ToS/Privacy, idempotency keys, partial refunds).
+- **Refund**: `POST /payments/refund/{id}` endpoint (owner) — Stripe refund plus
+  restoration of credit_balance if it was used.
+- **In-chat payment**: since commit `b1a90c2`, the AI chatbot can place an order
+  and launch the PaymentSheet inline in the conversation (see §6.2).
 
-### 8.3 Local dev — webhook tunneling
+### 8.3 Local Dev — Webhook Tunneling
 
 ```bash
 stripe listen --forward-to localhost:8000/api/v1/payments/webhook
 ```
 
-CLI-ul Stripe printează un signing secret temporar care merge în `.env` ca
-`STRIPE_WEBHOOK_SECRET`. Nu se commitează niciodată.
+The Stripe CLI prints a temporary signing secret that goes into `.env` as
+`STRIPE_WEBHOOK_SECRET`. It is never committed.
 
 ---
 
-## 9. Sistemul de loyalty și rewards
+## 9. Loyalty and Rewards System
 
-### 9.1 Câștigare puncte
+### 9.1 Earning Points
 
-- **+1 punct per 1 lei cheltuit** (configurabil).
-- Punctele se acordă **la marcarea comenzii ca COMPLETED** (când barista o predă),
-  nu la plată. Asta evită fraud prin plata + return.
+- **+1 point per 1 leu spent** (configurable).
+- Points are granted **when the order is marked COMPLETED** (when the barista hands
+  it over), not at payment time. This prevents fraud through pay-then-return.
 
-### 9.2 Catalog rewards
+### 9.2 Rewards Catalog
 
-12 reward-uri seedate, două tipuri:
+12 seeded rewards, two types:
 
-- **SINGLE** — un produs gratuit (Espresso, Cappuccino, Latte, etc.) — 50–90 puncte
-- **BUNDLE** — combo (ex: Combo Dimineața = Cappuccino + Croissant) — 220–480 puncte
+- **SINGLE** — one free product (Espresso, Cappuccino, Latte, etc.) — 50–90 points
+- **BUNDLE** — a combo (e.g. Morning Combo = Cappuccino + Croissant) — 220–480 points
 
-Personalizare AI: pe ecranul Rewards din mobile, CustomerIntelligenceAgent
-evidențiază 2 reward-uri care match cu profilul.
+AI personalization: on the mobile Rewards screen, CustomerIntelligenceAgent
+highlights 2 rewards that match the profile.
 
-### 9.3 Flux răscumpărare
+### 9.3 Redemption Flow
 
 ```
-1. Mobile: User vede Rewards shop → tap pe un reward
-   POST /rewards/{id}/redeem → primește cod unic (12 chars)
+1. Mobile: the user opens the Rewards shop → taps a reward
+   POST /rewards/{id}/redeem → receives a unique code (12 chars)
                               │
                               ▼
-2. Reward redemption: status=PENDING, expires_at=now+7zile
+2. Reward redemption: status=PENDING, expires_at=now+7days
                               │
                               ▼
-3. Mobile: la checkout, user lipește codul
+3. Mobile: at checkout, the user pastes the code
                               │
                               ▼
-4. OrderService.create_order: validează codul
-   - În range valid (nu expirat, nu folosit)
-   - reward_discount = product.price (sau discount_amount)
-   - gross -= reward_discount (cap la gross — nu push negativ)
-   - Marchează redemption.status=APPLIED, leagă de order_id
+4. OrderService.create_order: validates the code
+   - Within a valid range (not expired, not used)
+   - reward_discount = product.price (or discount_amount)
+   - gross -= reward_discount (capped at gross — never pushed negative)
+   - Marks redemption.status=APPLIED, links it to order_id
                               │
                               ▼
-5. Tutoringul punctelor se scade când redemption-ul devine APPLIED
-   (nu la creare — permite cancel-ul fără penalitate)
+5. Points are deducted when the redemption becomes APPLIED
+   (not at creation — this allows cancelling without penalty)
 ```
 
-### 9.4 Cancel redemption
+### 9.4 Cancelling a Redemption
 
-Dacă user-ul renunță la coș, `DELETE /rewards/redemption/{id}` restaurează
-punctele și marchează redemption-ul CANCELLED.
+If the user abandons the cart, `DELETE /rewards/redemption/{id}` restores the
+points and marks the redemption CANCELLED.
 
 ---
 
-## 10. Notificări push
+## 10. Push Notifications
 
-### 10.1 Înregistrare
+### 10.1 Registration
 
 `mobile/lib/notifications.ts`:
 
@@ -686,399 +692,399 @@ registerForPushNotifications()
   → PUT /users/me { push_token: "ExponentPushToken[xxx]" }
 ```
 
-### 10.2 Momente de trimitere
+### 10.2 When Notifications Are Sent
 
-| Eveniment | Mecanism |
+| Event | Mechanism |
 |---|---|
-| Comandă plasată | Notificare locală (instantanee, on-device) |
-| Status → READY | Push de la backend prin Expo Push API |
-| Ofertă AI de reactivare | Push 07:00 cron prin Expo Push API |
+| Order placed | Local notification (instant, on-device) |
+| Status → READY | Push from the backend via the Expo Push API |
+| AI re-engagement offer | 07:00 cron push via the Expo Push API |
 
-### 10.3 De ce Expo Push
+### 10.3 Why Expo Push
 
-Wrapper unic peste FCM (Android) + APNs (iOS). Backend-ul trimite o singură
-cerere către Expo, nu trebuie să gestionezi două API-uri separate. Latency
-acceptabil (~1–3 secunde).
+A single wrapper over FCM (Android) + APNs (iOS). The backend sends one request to
+Expo instead of managing two separate APIs. Latency is acceptable (~1–3 seconds).
 
 ---
 
-## 11. CI/CD și deploy
+## 11. CI/CD and Deployment
 
-### 11.1 GitHub Actions workflows
+### 11.1 GitHub Actions Workflows
 
-**`test.yml`** (rulează la fiecare push pe orice ramură):
-- Setup Python 3.12
+**`test.yml`** (runs on every push to any branch):
+- Set up Python 3.12
 - Install requirements
-- `pytest -v` cu SQLite
+- `pytest -v` with SQLite
 
-**`deploy.yml`** (rulează la fiecare push pe `main`):
-- Runs on **self-hosted runner** (Ubuntu, ramificat din server-ul de producție)
-- Generează `.env` din GitHub Secrets
+**`deploy.yml`** (runs on every push to `main`):
+- Runs on a **self-hosted runner** (Ubuntu, on the production server itself)
+- Generates `.env` from GitHub Secrets
 - `docker compose -f docker-compose.prod.yml build`
 - `docker compose run --rm backend alembic upgrade head`
-- `docker compose up -d` toate serviciile
-- Reload nginx
-- Verify `GET /health` → 200
+- `docker compose up -d` for all services
+- Reloads nginx
+- Verifies `GET /health` → 200
 - `docker image prune -f` cleanup
 
 ### 11.2 SSL / Let's Encrypt
 
-`certbot` rulează în Docker, verifică certificatul la 12h și îl reînnoiește
-automat când e <30 zile valabilitate. Certificatele și webroot-ul de challenge
-sunt în Docker named volumes care persistă între deploy-uri.
+`certbot` runs in Docker, checks the certificate every 12h and renews it
+automatically when it has less than 30 days of validity left. The certificates and
+the challenge webroot live in Docker named volumes that persist across deploys.
 
-Inițializare one-time: `infrastructure/certbot/init-letsencrypt.sh` (rulat manual
-la primul deploy).
+One-time initialization: `infrastructure/certbot/init-letsencrypt.sh` (run manually
+on the first deploy).
 
-### 11.3 Strategie zero-downtime
+### 11.3 Zero-Downtime Strategy
 
-Nu e zero downtime adevărat — la deploy, container-ele backend/dashboard se
-recreează (~10s downtime). Pentru un proiect single-tenant academic e acceptabil.
-Pentru producție serioasă ar fi nevoie de blue-green sau rolling update cu un
-orchestrator gen Kubernetes / Docker Swarm.
+This is not true zero downtime — on deploy the backend/dashboard containers are
+recreated (~10s of downtime). For a single-tenant academic project that is
+acceptable. Serious production would need blue-green or a rolling update with an
+orchestrator such as Kubernetes / Docker Swarm.
 
 ---
 
-## 12. Testare
+## 12. Testing
 
 ### 12.1 Backend (pytest)
 
-- **175+ teste** la momentul ultimei verificări
-- **SQLite (aiosqlite)** în loc de PostgreSQL → execuție rapidă (~80s pentru întreaga
-  suită)
-- Toate fixtures definite în `backend/tests/conftest.py`:
+- **175+ tests** as of the last check
+- **SQLite (aiosqlite)** instead of PostgreSQL → fast execution (~80s for the whole
+  suite)
+- All fixtures are defined in `backend/tests/conftest.py`:
   - `clean_tables` (autouse): create_all + drop_all per test
-  - `db_session`, `client` (httpx AsyncClient cu ASGITransport)
-  - `customer_user`, `staff_user`, `owner_user` + variante `*_client` autenticate
+  - `db_session`, `client` (httpx AsyncClient with ASGITransport)
+  - `customer_user`, `staff_user`, `owner_user` + authenticated `*_client` variants
   - `sample_product`, `sample_location`
-  - `mock_stripe` (autouse): stub `PaymentService` pentru a evita network calls
+  - `mock_stripe` (autouse): stubs `PaymentService` to avoid network calls
 
-### 12.2 Categorii de teste
+### 12.2 Test Categories
 
-| Fișier | Categorie |
+| File | Category |
 |---|---|
-| `test_users.py` | Auth (register, login, /me, roluri) + customer profile endpoint |
-| `test_menu.py` | CRUD produse, filtrare categorie |
-| `test_orders.py` | Plasare comandă, reward redemption, status updates |
-| `test_payments.py` | Flow Stripe (PaymentIntent + webhook + refund) |
+| `test_users.py` | Auth (register, login, /me, roles) + customer profile endpoint |
+| `test_menu.py` | Product CRUD, category filtering |
+| `test_orders.py` | Order placement, reward redemption, status updates |
+| `test_payments.py` | Stripe flow (PaymentIntent + webhook + refund) |
 | `test_rewards.py` | Catalog + redemption |
-| `test_locations.py`, `test_availability.py` | Locații + disponibilități staff |
-| `test_schedule.py` | ScheduleAgent algoritm determinist |
-| `test_demand_forecast.py` | DemandForecastAgent agregare |
-| `test_customer_intelligence.py` | Calcul profil + churn score |
-| `test_featured_rewards.py` | Personalizare rewards |
-| `test_chat.py` | Chatbot endpoint + place_order tool direct |
+| `test_locations.py`, `test_availability.py` | Locations + staff availability |
+| `test_schedule.py` | ScheduleAgent deterministic algorithm |
+| `test_demand_forecast.py` | DemandForecastAgent aggregation |
+| `test_customer_intelligence.py` | Profile computation + churn score |
+| `test_featured_rewards.py` | Rewards personalization |
+| `test_chat.py` | Chatbot endpoint + the place_order tool directly |
 | `test_agent_orchestrator.py` | Orchestrator (on_order_completed) |
 | `test_analytics.py` | Revenue, popular items |
-| `test_seed_demo.py` | Idempotență + time-anchor seed |
-| `test_health.py` | Endpoint `/health` |
+| `test_seed_demo.py` | Idempotency + time-anchored seed |
+| `test_health.py` | `/health` endpoint |
 
-### 12.3 Frontend type checking
+### 12.3 Frontend Type Checking
 
-- `npx tsc --noEmit` pe mobile și dashboard la fiecare modificare
-- Nu există unit teste UI (test manual + tipuri stricte)
+- `npx tsc --noEmit` on both mobile and dashboard after every change
+- There are no UI unit tests (manual testing + strict types)
 
-### 12.4 Coverage gap conștient
+### 12.4 Deliberate Coverage Gap
 
-- Nu există teste de integrare end-to-end (Cypress / Playwright pe dashboard,
-  Detox pe mobile). Justificare: proiect academic, costul de menținere
-  depășește beneficiul.
+- There are no end-to-end integration tests (Cypress / Playwright on the dashboard,
+  Detox on mobile). Rationale: this is an academic project, and the maintenance cost
+  outweighs the benefit.
 
 ---
 
-## 13. Demo seed și prezentare
+## 13. Demo Seed and Presentation
 
-`backend/app/scripts/seed_demo.py` — script idempotent care creează un
-environment de prezentare:
+`backend/app/scripts/seed_demo.py` — an idempotent script that builds a
+presentation environment:
 
-- 5 personas cu comportament distinct: Anca (Latte devotee), Mihai (weekend warrior),
-  Andrei (at-risk, demo Anti-Churn), Elena (new user), Vlad (power user cu
-  redemptions). Toți cu parola `demo1234`.
-- 60 zile de istoric comenzi per persona, deterministic via per-email RNG seed
-- Comenzi „live" în AWAITING_PAYMENT / PENDING / PREPARING / READY pentru
-  dashboard
-- 3 reguli `[DEMO] %` în promotion_rules (Happy Hour, Weekend Combo, Cafea Loială)
-- 3 oferte AI personalizate trimise (welcome_back pentru Andrei, etc.)
-- Reward redemptions istorice pentru Vlad și Anca
-- Trigger CustomerIntelligenceAgent.compute_profile pentru fiecare persona
-- Trigger DemandForecastAgent.run_forecast → populează heatmap-urile
-- Generated shifts deterministe pentru săptămâna curentă
+- 5 personas with distinct behavior: Anca (Latte devotee), Mihai (weekend warrior),
+  Andrei (at-risk, for the Anti-Churn demo), Elena (new user), Vlad (power user with
+  redemptions). All with the password `demo1234`.
+- 60 days of order history per persona, deterministic via a per-email RNG seed
+- "Live" orders in AWAITING_PAYMENT / PENDING / PREPARING / READY for the dashboard
+- 3 `[DEMO] %` rules in promotion_rules (Happy Hour, Weekend Combo, Loyal Coffee)
+- 3 personalized AI offers already sent (welcome_back for Andrei, etc.)
+- Historical reward redemptions for Vlad and Anca
+- Triggers CustomerIntelligenceAgent.compute_profile for every persona
+- Triggers DemandForecastAgent.run_forecast → populates the heatmaps
+- Deterministic generated shifts for the current week
 
-**Cheia idempotenței**: timestampuri relative la `anchor = now()`. Demo recordat
-peste 6 luni va arăta tot „comandă acum 2 zile", nu „comandă acum 8 luni".
+**The key to idempotency**: timestamps are relative to `anchor = now()`. A demo
+recorded six months from now will still show "ordered 2 days ago", not "ordered 8
+months ago".
 
-**Reset & recreate strategy**: șterge users `*@demo.coffee`, promotions `[DEMO] %`,
-și toate forecast-urile + shifts. Recreează totul. Re-rulabil la nesfârșit.
+**Reset & recreate strategy**: deletes `*@demo.coffee` users, `[DEMO] %` promotions,
+and all forecasts + shifts, then recreates everything. Re-runnable indefinitely.
 
 ```bash
 docker compose exec backend python -m app.scripts.seed_demo
-# sau cu anchor fix pentru testare reproductibilă:
+# or with a fixed anchor for reproducible testing:
 docker compose exec backend python -m app.scripts.seed_demo --anchor 2026-09-01T12:00:00Z
 ```
 
 ---
 
-## 14. Decizii de proiectare și compromisuri
+## 14. Design Decisions and Trade-offs
 
-### 14.1 Determinist primul, LLM doar la nevoie
+### 14.1 Deterministic First, LLM Only When Needed
 
-Această alegere e centrală în arhitectura agenților. Motive:
+This choice is central to the agent architecture. Reasons:
 
-1. **Cost** — un LLM call gpt-4o-mini costă ~$0.0001. La 10 000 de comenzi/lună
-   asta înseamnă $1. La 100 000, $10. Determinist e $0.
-2. **Latency** — un LLM call e 500–2000ms. SQL e 10–50ms.
-3. **Reproductibilitate** — bug-urile deterministe se reproduc 100% din timp,
-   bug-urile LLM 30–70%.
-4. **Debugging** — output determinist e inspectabil pas-cu-pas.
+1. **Cost** — one gpt-4o-mini call costs ~$0.0001. At 10,000 orders/month that is
+   $1. At 100,000, $10. Deterministic is $0.
+2. **Latency** — an LLM call takes 500–2000ms. SQL takes 10–50ms.
+3. **Reproducibility** — deterministic bugs reproduce 100% of the time, LLM bugs
+   30–70%.
+4. **Debugging** — deterministic output can be inspected step by step.
 
-LLM intervine doar unde adaugă valoare reală: limbaj natural (chatbot, oferte
-personalizate) sau cazuri edge (schedule fallback).
+The LLM steps in only where it adds real value: natural language (chatbot,
+personalized offers) or edge cases (the schedule fallback).
 
-### 14.2 Comunicare agenți prin DB, nu RPC
+### 14.2 Agent Communication Through the DB, Not RPC
 
-Avantaje:
-- Trace-ul de execuție rămâne inspectabil în SQL (`SELECT * FROM customer_profiles`)
-- Agentul „consumator" nu trebuie să cunoască semnătura API a celui „producător"
-- Refactor pe un agent nu sparge celălalt
-- Permite înlocuirea unui agent cu un model diferit fără modificări la consumatori
+Advantages:
+- The execution trace stays inspectable in SQL (`SELECT * FROM customer_profiles`)
+- The "consumer" agent does not need to know the "producer" agent's API signature
+- Refactoring one agent does not break another
+- An agent can be swapped for a different model without changing its consumers
 
-Dezavantaje:
-- Latency: comunicarea trece prin write + read (vs. RPC direct)
-- Risc race condition dacă agenții scriu concurent același rând (mitigat prin
+Disadvantages:
+- Latency: communication goes through a write + a read (vs. a direct RPC)
+- Race condition risk if agents write the same row concurrently (mitigated by
   unique constraints)
 
-### 14.3 Async în tot stack-ul
+### 14.3 Async Across the Whole Stack
 
-Fără gevent / threading / executor — totul nativ async (FastAPI + asyncpg +
-SQLAlchemy 2.0). Un singur worker uvicorn poate servi sute de cereri I/O-bound
-simultan. Trade-off: orice apel sincron blocant într-un handler **blochează tot
-event loop-ul**. A fost necesară atenție specială la apelurile Stripe SDK (care
-e sincron) — sunt rulate în executor doar când e neapărat necesar.
+No gevent / threading / executor — everything is natively async (FastAPI + asyncpg +
+SQLAlchemy 2.0). A single uvicorn worker can serve hundreds of concurrent I/O-bound
+requests. Trade-off: any blocking synchronous call inside a handler **blocks the
+entire event loop**. This required special care with the Stripe SDK calls (the SDK
+is synchronous) — they run in an executor only where strictly necessary.
 
 ### 14.4 Monorepo
 
-Cele 3 aplicații (backend, mobile, dashboard) stau în același git repo cu un
-singur Docker Compose. Avantaje:
-- Refactor cross-cutting (schimbi un endpoint, refactorezi toate clienții într-un PR)
-- O singură versiune deployată în orice moment
-- Setup local: `docker compose up -d` și gata
+All 3 applications (backend, mobile, dashboard) live in the same git repo with a
+single Docker Compose setup. Advantages:
+- Cross-cutting refactors (change one endpoint, refactor every client in a single PR)
+- Exactly one deployed version at any moment
+- Local setup: `docker compose up -d` and you are done
 
-Dezavantaje:
-- CI-ul rulează teste pentru tot repo-ul chiar și pentru un PR mic într-o singură
-  aplicație (mitigat parțial — `test.yml` rulează doar backend)
+Disadvantages:
+- CI runs tests for the whole repo even for a small PR touching a single application
+  (partially mitigated — `test.yml` runs only the backend)
 
-### 14.5 Bug-uri reale întâlnite și lecții
+### 14.5 Real Bugs Encountered and Lessons Learned
 
-Documentate aici pentru că au valoare didactică:
+Documented here because they have didactic value:
 
-#### a. Render loop pe mobile cauzat de funcții ne-memoizate în Context
+#### a. A mobile render loop caused by non-memoized functions in a Context
 
-`refreshUser` din `AuthContext` era declarat fără `useCallback`. Orice consumer
-care îl avea în deps de `useFocusEffect` se găsea într-o buclă infinită:
-`refreshUser() → setUser → re-render AuthProvider → noua referință refreshUser →
-useFocusEffect deps schimbat → re-fire → ...`. Vizibil ca flicker rapid între
-spinner și conținut. **Fix**: memoizez toate funcțiile din provider cu `useCallback`
-și valoarea contextului cu `useMemo`. Lecție: orice funcție expusă printr-un
-Context trebuie să fie stable reference.
+`refreshUser` in `AuthContext` was declared without `useCallback`. Any consumer that
+had it in the deps of a `useFocusEffect` ended up in an infinite loop:
+`refreshUser() → setUser → re-render AuthProvider → new refreshUser reference →
+useFocusEffect deps changed → re-fire → ...`. It showed up as rapid flicker between
+the spinner and the content. **Fix**: memoize every function in the provider with
+`useCallback` and the context value with `useMemo`. Lesson: any function exposed
+through a Context must be a stable reference.
 
-#### b. Alembic `create_type=False` ignorat de `postgresql.ENUM`
+#### b. Alembic `create_type=False` ignored by `postgresql.ENUM`
 
-La un retry după crash, migrația rewards eșua cu `DuplicateObjectError`. Cauza:
-`postgresql.ENUM` din SQLAlchemy 2.0 ignoră flag-ul `create_type=False` în
-event handler-ul `_on_table_create` când tipul e detached de MetaData (caz
-universal în migrații Alembic). **Fix**: raw SQL cu `DO $$ ... IF NOT EXISTS ... END $$`
-pentru creare type + `postgresql.ENUM(create_type=False)` pe coloană. Lecție: unde
-SQLAlchemy te lasă cu pantalonii în vine, raw SQL e prietenul tău.
+On a retry after a crash, the rewards migration failed with `DuplicateObjectError`.
+The cause: `postgresql.ENUM` in SQLAlchemy 2.0 ignores the `create_type=False` flag
+in the `_on_table_create` event handler when the type is detached from MetaData
+(which is universally the case in Alembic migrations). **Fix**: raw SQL with
+`DO $$ ... IF NOT EXISTS ... END $$` to create the type, plus
+`postgresql.ENUM(create_type=False)` on the column. Lesson: where SQLAlchemy leaves
+you stranded, raw SQL is your friend.
 
-#### c. 3 tabele lipseau din migrații complet
+#### c. Three tables were missing from migrations entirely
 
-`promotion_rules`, `customer_profiles`, `sent_offers` aveau modele SQLAlchemy
-dar nu existau migrații. Testele treceau (folosesc `Base.metadata.create_all`),
-producția crăpa. **Fix**: catch-up migration. Lecție: după fiecare model nou,
-**imediat** `alembic revision --autogenerate`. Adăugarea unui test CI care
-verifică sync-ul model↔migrație e pe lista de improvement-uri (vezi §15).
+`promotion_rules`, `customer_profiles`, and `sent_offers` had SQLAlchemy models but
+no migrations. Tests passed (they use `Base.metadata.create_all`), production
+crashed. **Fix**: a catch-up migration. Lesson: after every new model, run
+`alembic revision --autogenerate` **immediately**. Adding a CI test that verifies
+model↔migration sync is on the improvement list (see §15).
 
-#### d. Chatbot `place_order` despacheta 2-tuple din 3-tuple
+#### d. The chatbot's `place_order` unpacked a 3-tuple as a 2-tuple
 
-`OrderService.create_order` întoarce `(order, client_secret, reward_discount)`,
-chatbot-ul îl despacheta `order, _ = ...`. ValueError-ul era prins de
-`except Exception` și transformat în mesaj generic. Lecție: testează tool-urile
-LangChain direct, nu doar prin mock la nivel de metodă top.
-
----
-
-## 15. Limitări cunoscute și direcții de dezvoltare
-
-### 15.1 Stripe în test mode
-
-Lista completă în `TODO_PAYMENTS.md`. Pe scurt: ToS + Privacy URL, validare
-domain Apple Pay / Google Pay, idempotency keys pentru retry-uri, partial
-refunds în UI.
-
-### 15.2 Redis instalat, neutilizat activ
-
-Container Redis e pornit în docker-compose dar nu e folosit pentru caching
-într-un mod care contează. Posibile direcții:
-- Cache pentru `featured_rewards` (acum e in-memory per process, se pierde la restart)
-- Rate limiting pentru chatbot (anti-abuse)
-- Job queue pentru push notifications (azi e sincron în request)
-
-### 15.3 Lipsesc unit teste UI
-
-Recomandare pentru o iterație viitoare: Detox pe mobile + Playwright pe dashboard.
-
-### 15.4 Algoritm de forecasting basic
-
-DemandForecastAgent folosește media pe slot — funcționează dar nu prinde trenduri
-sezoniere lungi. Upgrade natural: Prophet sau exponential smoothing când datele
-ajung la 90+ zile.
-
-### 15.5 Lipsește sync model ↔ migrații în CI
-
-Bug-ul de la §14.5.c ar fi fost prins de un test simplu care:
-1. Crează DB curat
-2. Rulează `alembic upgrade head`
-3. Compară schema rezultată cu `Base.metadata.tables`
-
-Pe lista TODO.
-
-### 15.6 Zero-downtime deploy
-
-Vezi §11.3. Pentru producție serioasă: Kubernetes / Docker Swarm + blue-green.
-
-### 15.7 Observability minimă
-
-Logging text simplu. Lipsește metrics (Prometheus) și tracing (Jaeger / OTel).
-Pentru un lanț de 10+ locații în producție, observability ar fi must-have.
-
-### 15.8 Lipsește admin UI pentru toate tabelele
-
-Owner-ul controlează prin dashboard menu, locații, staff, promotion_rules. Dar
-`rewards` (catalog) și `sent_offers` se gestionează doar prin seed / cod.
+`OrderService.create_order` returns `(order, client_secret, reward_discount)`, and
+the chatbot unpacked it as `order, _ = ...`. The ValueError was caught by
+`except Exception` and turned into a generic message. Lesson: test LangChain tools
+directly, not just through a mock at the top-level method.
 
 ---
 
-## 16. Anexe
+## 15. Known Limitations and Future Work
 
-### 16.1 Endpoint REST complete
+### 15.1 Stripe Is in Test Mode
+
+The full list is in `TODO_PAYMENTS.md`. In short: ToS + Privacy URL, Apple Pay /
+Google Pay domain validation, idempotency keys for retries, partial refunds in the UI.
+
+### 15.2 Redis Is Installed but Not Actively Used
+
+The Redis container is started in docker-compose but is not used for caching in any
+way that matters. Possible directions:
+- Cache for `featured_rewards` (currently in-memory per process, lost on restart)
+- Rate limiting for the chatbot (anti-abuse)
+- A job queue for push notifications (today they are sent synchronously in-request)
+
+### 15.3 No UI Unit Tests
+
+Recommendation for a future iteration: Detox on mobile + Playwright on the dashboard.
+
+### 15.4 Basic Forecasting Algorithm
+
+DemandForecastAgent uses a per-slot mean — it works but does not capture long
+seasonal trends. The natural upgrade is Prophet or exponential smoothing once the
+data reaches 90+ days.
+
+### 15.5 No Model ↔ Migration Sync Check in CI
+
+The bug in §14.5.c would have been caught by a simple test that:
+1. Creates a clean DB
+2. Runs `alembic upgrade head`
+3. Compares the resulting schema with `Base.metadata.tables`
+
+On the TODO list.
+
+### 15.6 Zero-Downtime Deploy
+
+See §11.3. For serious production: Kubernetes / Docker Swarm + blue-green.
+
+### 15.7 Minimal Observability
+
+Plain text logging. Metrics (Prometheus) and tracing (Jaeger / OTel) are missing.
+For a chain of 10+ locations in production, observability would be a must-have.
+
+### 15.8 No Admin UI for Every Table
+
+The owner controls the menu, locations, staff, and promotion_rules through the
+dashboard. But `rewards` (the catalog) and `sent_offers` can only be managed
+through the seed script or code.
+
+---
+
+## 16. Appendices
+
+### 16.1 Complete REST Endpoints
 
 #### Auth & users
 
-| Method | Path | Auth | Descriere |
+| Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/v1/users/register` | — | Cont nou customer |
+| POST | `/api/v1/users/register` | — | New customer account |
 | POST | `/api/v1/users/login` | — | JWT |
-| GET | `/api/v1/users/me` | Yes | Profil curent |
-| PUT | `/api/v1/users/me` | Yes | Update profil (full_name, push_token) |
-| GET | `/api/v1/users/me/profile` | Yes | Profil AI behavioral (CustomerProfile) |
-| GET | `/api/v1/users/me/offers` | Yes | Oferte AI active, filtru optional `offer_type` |
-| GET | `/api/v1/users/staff` | Owner | Listare staff |
-| POST | `/api/v1/users/staff` | Owner | Cont nou staff |
-| PUT | `/api/v1/users/{id}/role` | Owner | Schimbă rolul |
-| PUT | `/api/v1/users/{id}/location` | Owner | Asignează locație unui staff |
+| GET | `/api/v1/users/me` | Yes | Current profile |
+| PUT | `/api/v1/users/me` | Yes | Update profile (full_name, push_token) |
+| GET | `/api/v1/users/me/profile` | Yes | Behavioral AI profile (CustomerProfile) |
+| GET | `/api/v1/users/me/offers` | Yes | Active AI offers, optional `offer_type` filter |
+| GET | `/api/v1/users/staff` | Owner | List staff |
+| POST | `/api/v1/users/staff` | Owner | New staff account |
+| PUT | `/api/v1/users/{id}/role` | Owner | Change role |
+| PUT | `/api/v1/users/{id}/location` | Owner | Assign a location to a staff member |
 
-#### Catalog & comenzi
+#### Catalog & orders
 
-| Method | Path | Auth | Descriere |
+| Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/v1/menu/` | — | Listare produse (filtre: `?category=`, `?include_unavailable=`) |
-| GET/POST/PUT/DELETE | `/api/v1/menu/[/{id}]` | Owner pe write | CRUD produse |
-| GET | `/api/v1/locations/` | — | Listare locații |
-| POST/PUT | `/api/v1/locations/[/{id}]` | Staff | Mutate locații |
-| POST | `/api/v1/orders/` | Yes | Plasează comandă (returnează `client_secret`) |
-| GET | `/api/v1/orders/` | Yes | Listare (staff vede toate, customer doar ale lui) |
-| GET | `/api/v1/orders/{id}` | Yes | Detalii |
-| PATCH | `/api/v1/orders/{id}/status` | Staff | Update status (declanșează push la `ready`) |
+| GET | `/api/v1/menu/` | — | List products (filters: `?category=`, `?include_unavailable=`) |
+| GET/POST/PUT/DELETE | `/api/v1/menu/[/{id}]` | Owner on write | Product CRUD |
+| GET | `/api/v1/locations/` | — | List locations |
+| POST/PUT | `/api/v1/locations/[/{id}]` | Staff | Mutate locations |
+| POST | `/api/v1/orders/` | Yes | Place an order (returns `client_secret`) |
+| GET | `/api/v1/orders/` | Yes | List (staff sees all, customers see only their own) |
+| GET | `/api/v1/orders/{id}` | Yes | Details |
+| PATCH | `/api/v1/orders/{id}/status` | Staff | Update status (triggers a push on `ready`) |
 
-#### Plăți
+#### Payments
 
-| Method | Path | Auth | Descriere |
+| Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/v1/payments/webhook` | Stripe signature | Webhook Stripe (signed) |
+| POST | `/api/v1/payments/webhook` | Stripe signature | Stripe webhook (signed) |
 | POST | `/api/v1/payments/refund/{order_id}` | Owner | Refund |
 
 #### AI & analytics
 
-| Method | Path | Auth | Descriere |
+| Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/v1/chat/` | Yes | Chatbot Barista AI |
-| GET | `/api/v1/forecasts/demand` | Staff | Heatmap predicții |
-| GET | `/api/v1/forecasts/happy-hour` | Owner | Sugestii ore happy hour |
-| POST | `/api/v1/forecasts/refresh` | Owner | Re-rulează agent forecast |
-| GET | `/api/v1/analytics/revenue` | Staff | Venit total per interval |
-| GET | `/api/v1/analytics/popular-items` | Staff | Top produse |
-| GET | `/api/v1/analytics/order-volume` | Staff | Volum + active orders |
+| POST | `/api/v1/chat/` | Yes | Barista AI chatbot |
+| GET | `/api/v1/forecasts/demand` | Staff | Prediction heatmap |
+| GET | `/api/v1/forecasts/happy-hour` | Owner | Happy hour suggestions |
+| POST | `/api/v1/forecasts/refresh` | Owner | Re-run the forecast agent |
+| GET | `/api/v1/analytics/revenue` | Staff | Total revenue per interval |
+| GET | `/api/v1/analytics/popular-items` | Staff | Top products |
+| GET | `/api/v1/analytics/order-volume` | Staff | Volume + active orders |
 
 #### Loyalty
 
-| Method | Path | Auth | Descriere |
+| Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/v1/rewards/` | Yes | Catalog + balanță puncte |
-| GET | `/api/v1/rewards/featured` | Yes | 2 reward-uri personalizate AI |
-| POST | `/api/v1/rewards/{id}/redeem` | Yes | Schimbă puncte → cod |
-| DELETE | `/api/v1/rewards/redemption/{id}` | Yes | Cancel + restaurare puncte |
+| GET | `/api/v1/rewards/` | Yes | Catalog + points balance |
+| GET | `/api/v1/rewards/featured` | Yes | 2 AI-personalized rewards |
+| POST | `/api/v1/rewards/{id}/redeem` | Yes | Exchange points → code |
+| DELETE | `/api/v1/rewards/redemption/{id}` | Yes | Cancel + restore points |
 
-#### Promoții
+#### Promotions
 
-| Method | Path | Auth | Descriere |
+| Method | Path | Auth | Description |
 |---|---|---|---|
-| GET/POST/PUT/DELETE | `/api/v1/promotions/[/{id}]` | Owner | CRUD reguli promoționale |
+| GET/POST/PUT/DELETE | `/api/v1/promotions/[/{id}]` | Owner | Promotion rule CRUD |
 
 #### Schedules & availability
 
-| Method | Path | Auth | Descriere |
+| Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/api/v1/availability/` | Staff | Setează disponibilitatea săptămânală |
-| GET | `/api/v1/availability/` | Staff | Propria disponibilitate |
-| GET | `/api/v1/availability/all` | Owner | Toți staff-ii |
-| POST | `/api/v1/schedules/generate` | Owner | Rulează ScheduleAgent |
-| GET | `/api/v1/schedules/` | Staff | Schedule săptămânal |
+| POST | `/api/v1/availability/` | Staff | Set weekly availability |
+| GET | `/api/v1/availability/` | Staff | Own availability |
+| GET | `/api/v1/availability/all` | Owner | All staff |
+| POST | `/api/v1/schedules/generate` | Owner | Run ScheduleAgent |
+| GET | `/api/v1/schedules/` | Staff | Weekly schedule |
 
-### 16.2 Quick-start local
+### 16.2 Local Quick Start
 
 ```bash
-# 1. Clonează + .env
+# 1. Clone + .env
 git clone https://github.com/radudeaconu/coffee-app
 cd coffee-app
 cp .env.example .env
-# Editează .env (cel puțin POSTGRES_PASSWORD, SECRET_KEY)
+# Edit .env (at minimum POSTGRES_PASSWORD, SECRET_KEY)
 
-# 2. Pornește tot
+# 2. Start everything
 docker compose up -d
 
-# 3. Migrații
+# 3. Migrations
 docker compose exec backend alembic upgrade head
 
-# 4. Seed catalog + demo
+# 4. Seed the catalog + demo data
 docker compose exec backend python -m app.scripts.seed
 docker compose exec backend python -m app.scripts.seed_demo
 
-# 5. Acces
+# 5. Access
 # - Dashboard: http://localhost
 # - API docs:  http://localhost:8000/docs
 # - Mobile:    cd mobile && npm install && npx expo start --clear
 ```
 
-### 16.3 Variabile de mediu critice
+### 16.3 Critical Environment Variables
 
-| Variabilă | Folosită de | Notă |
+| Variable | Used by | Note |
 |---|---|---|
 | `POSTGRES_USER` / `_PASSWORD` / `_DB` | postgres + backend | — |
 | `SECRET_KEY` | backend (JWT) | Random 32+ chars |
-| `OPENAI_API_KEY` | backend (chatbot + offer gen) | Opțional — fallback determinist dacă lipsește |
-| `STRIPE_SECRET_KEY` / `_PUBLISHABLE_KEY` / `_WEBHOOK_SECRET` | backend + mobile | Test sau live |
-| `EXPO_PUBLIC_API_URL` | mobile | ex: `https://radu194.go.ro/api/v1` |
-| `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` | mobile | `pk_test_...` sau `pk_live_...` |
-| `NEXT_PUBLIC_API_URL` | dashboard | ex: `https://radu194.go.ro/api/v1` |
+| `OPENAI_API_KEY` | backend (chatbot + offer generation) | Optional — deterministic fallback if missing |
+| `STRIPE_SECRET_KEY` / `_PUBLISHABLE_KEY` / `_WEBHOOK_SECRET` | backend + mobile | Test or live |
+| `EXPO_PUBLIC_API_URL` | mobile | e.g. `https://radu194.go.ro/api/v1` |
+| `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` | mobile | `pk_test_...` or `pk_live_...` |
+| `NEXT_PUBLIC_API_URL` | dashboard | e.g. `https://radu194.go.ro/api/v1` |
 | `ALLOWED_ORIGINS` | backend (CORS) | comma-separated |
 
-### 16.4 Comenzi utile
+### 16.4 Useful Commands
 
 ```bash
 # Backend tests
 cd backend && pytest -v
 
-# Backend tests fără docker
+# Backend tests without docker
 cd backend && pip install -r requirements.txt && pytest -v
 
 # Mobile type check
@@ -1087,25 +1093,25 @@ cd mobile && npx tsc --noEmit
 # Dashboard type check + build
 cd dashboard && npx tsc --noEmit && npm run build
 
-# Migrație nouă
-docker compose exec backend alembic revision --autogenerate -m "descriere"
+# New migration
+docker compose exec backend alembic revision --autogenerate -m "description"
 docker compose exec backend alembic upgrade head
 
-# Vezi logs backend live
+# Follow backend logs live
 docker compose logs -f backend
 
-# Re-build după schimbare requirements.txt
+# Rebuild after changing requirements.txt
 docker compose up -d backend --build
 
-# Cleanup volume locale (atenție: șterge tot)
+# Clean up local volumes (careful: deletes everything)
 docker compose down -v
 ```
 
 ---
 
-## Licență și autor
+## License and Author
 
-Proiect academic. Autor: Radu Deaconu. Coordonator: [a se completa]. Universitate:
-[a se completa]. An: 2026.
+Academic project. Author: Radu Deaconu. Supervisor: [to be filled in]. University:
+[to be filled in]. Year: 2026.
 
 GitHub: [github.com/radudeaconu/coffee-app](https://github.com/radudeaconu/coffee-app)
